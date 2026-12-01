@@ -29,6 +29,8 @@
   <script src="/js/nav.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/loaders/GLTFLoader.js" defer></script>
+  <script src="/js/sfx.js" defer></script>
   <script src="/js/suits.js" defer></script>
 </head>
 <body>
@@ -108,6 +110,8 @@
           <button type="button" id="btnSuitAudio" class="hud-btn hud-btn-amber">AUDIO: OFF</button>
         </div>
 
+        <input type="file" id="glbFileInput" accept=".glb,.gltf" hidden>
+        <button type="button" id="btnLoadGlb" class="hud-btn">LOAD MOVIE .GLB MODEL</button>
         <a href="/index.html" class="hud-btn">RETURN TO REACTOR BAY</a>
       </aside>
     </section>
