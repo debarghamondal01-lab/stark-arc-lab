@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hall of Armor 3D Suit Simulator | Stark Arc Lab</title>
+  <meta name="description" content="Interactive 3D Hall of Armor simulator featuring 5 articulated Iron Man suits with hinged faceplates, palm repulsors, chest unibeam, flight hover thrusters, and suit-up assembly.">
+  <link rel="canonical" href="https://stark-arc-lab.vercel.app/suits.html">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/favicon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Stark Arc Lab">
+  <meta property="og:title" content="Hall of Armor 3D Suit Simulator | Stark Arc Lab">
+  <meta property="og:description" content="Interactive 3D Hall of Armor simulator featuring 5 articulated Iron Man suits with hinged faceplates, palm repulsors, chest unibeam, flight hover thrusters, and suit-up assembly.">
+  <meta property="og:url" content="https://stark-arc-lab.vercel.app/suits.html">
+  <meta property="og:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Hall of Armor 3D Suit Simulator | Stark Arc Lab">
+  <meta name="twitter:description" content="Interactive 3D Hall of Armor simulator featuring 5 articulated Iron Man suits with hinged faceplates, palm repulsors, chest unibeam, flight hover thrusters, and suit-up assembly.">
+  <meta name="twitter:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/analytics.js" defer></script>
+  <script src="/js/nav.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js" defer></script>
+  <script src="/js/suits.js" defer></script>
+</head>
+<body>
+  <header class="hud-header">
+    <div class="hud-header-inner">
+      <a href="/index.html" class="brand-link">
+        <img src="/assets/favicon.svg" alt="Stark Arc Lab circular core emblem" class="brand-icon" width="30" height="30">
+        <span>STARK ARC LAB</span>
+      </a>
+      <button type="button" id="navToggle" class="nav-toggle" aria-expanded="false" aria-controls="primaryNav">MENU</button>
+      <nav aria-label="Primary Navigation">
+        <ul id="primaryNav" class="nav-links">
+          <li><a href="/index.html">Arc Reactor Bay</a></li>
+          <li><a href="/suits.html" class="active">Hall of Armor</a></li>
+          <li><a href="/contact.html">Contact</a></li>
+          <li><a href="/privacy.html">Privacy</a></li>
+          <li><a href="/terms.html">Terms</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="stage-shell" aria-label="Interactive 3D Hall of Armor">
+      <aside class="hud-panel">
+        <div class="panel-heading">
+          <span>HALL OF ARMOR</span>
+          <span class="status-tag">5 SUITS</span>
+        </div>
+        <div class="selector-list">
+          <button type="button" class="unit-card suit-select-btn active" data-suit="mk3"><span class="unit-name">[1] MARK III</span><span class="unit-sub">Classic Hotrod Red &amp; Gold</span></button>
+          <button type="button" class="unit-card suit-select-btn" data-suit="mk7"><span class="unit-name">[2] MARK VII</span><span class="unit-sub">Heavy Tactical Deployment</span></button>
+          <button type="button" class="unit-card suit-select-btn" data-suit="mk42"><span class="unit-name">[3] MARK XLII</span><span class="unit-sub">Autonomous Prehensile Gold</span></button>
+          <button type="button" class="unit-card suit-select-btn" data-suit="mk50"><span class="unit-name">[4] MARK L</span><span class="unit-sub">Nanotech Triangular Core</span></button>
+          <button type="button" class="unit-card suit-select-btn" data-suit="mks"><span class="unit-name">[5] MK-S NIGHTHAWK</span><span class="unit-sub">Custom Stealth Recon Build</span></button>
+        </div>
+
+        <div class="panel-heading">
+          <span>ARMOR DOSSIER</span>
+          <span class="status-tag">SPEC</span>
+        </div>
+        <ul class="spec-list">
+          <li><span>CLASS</span><strong id="suitClass">Classic Combat Armor</strong></li>
+          <li><span>CHASSIS</span><strong id="suitAlloy">Gold-Titanium Alloy</strong></li>
+          <li><span>REACTOR</span><strong id="suitCore">Circular Arc Torus</strong></li>
+          <li><span>STATE</span><strong id="suitStatus">COMBAT READY</strong></li>
+        </ul>
+      </aside>
+
+      <div class="stage-canvas-wrap corner-frame">
+        <div class="canvas-hud-top">
+          <div id="activeSuitBadge" class="canvas-badge">GANTRY BAY // MARK III</div>
+          <div class="canvas-badge">INTERACTIVE SIMULATOR</div>
+        </div>
+        <canvas id="suitCanvas" aria-label="Interactive 3D Iron Man Armor Gantry viewport"></canvas>
+        <div class="canvas-hud-bottom">
+          <div class="canvas-hint">KEYS: [F] FACEPLATE | [R] REPULSORS | [U] UNIBEAM | [T] FLIGHT | [A] ASSEMBLE</div>
+          <div class="canvas-hint">KEYS [1-5] SWITCH SUIT</div>
+        </div>
+      </div>
+
+      <aside class="hud-panel">
+        <div class="panel-heading">
+          <span>COMBAT &amp; SYSTEMS</span>
+          <span class="status-tag">GAME HUD</span>
+        </div>
+        <div class="btn-stack">
+          <button type="button" id="btnFaceplate" class="hud-btn">[F] TOGGLE FACEPLATE</button>
+          <button type="button" id="btnRepulsors" class="hud-btn hud-btn-primary">[R] FIRE PALM REPULSORS</button>
+          <button type="button" id="btnUnibeam" class="hud-btn hud-btn-crimson">[U] FIRE CHEST UNIBEAM</button>
+          <button type="button" id="btnThrusters" class="hud-btn hud-btn-amber">[T] FLIGHT THRUSTERS</button>
+          <button type="button" id="btnAssembly" class="hud-btn">[A] SUIT-UP ASSEMBLY</button>
+        </div>
+
+        <div class="btn-grid">
+          <button type="button" id="btnSuitWire" class="hud-btn">CAD SCAN</button>
+          <button type="button" id="btnSuitAudio" class="hud-btn hud-btn-amber">AUDIO: OFF</button>
+        </div>
+
+        <a href="/index.html" class="hud-btn">RETURN TO REACTOR BAY</a>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="hud-footer">
+    <div class="hud-footer-inner">
+      <ul class="footer-links">
+        <li><a href="/index.html">Arc Reactor Bay</a></li>
+        <li><a href="/suits.html">Hall of Armor</a></li>
+        <li><a href="/contact.html">Direct Transmission</a></li>
+        <li><a href="/privacy.html">Privacy Policy</a></li>
+        <li><a href="/terms.html">Terms &amp; Conditions</a></li>
+        <li><a href="/sitemap.xml">Sitemap</a></li>
+      </ul>
+      <p class="footer-copy">STARK ARC LAB // OPEN-SOURCE 3D WEBGL PROJECT BY DEBARGHA MONDAL</p>
+    </div>
+  </footer>
+</body>
+</html>

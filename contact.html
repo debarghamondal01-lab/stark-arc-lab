@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Direct Transmission & Contact | Stark Arc Lab</title>
+  <meta name="description" content="Contact Stark Arc Lab through a server-side validated, spam-protected form to suggest custom 3D Arc Reactor designs, Hall of Armor suits, or report bugs.">
+  <link rel="canonical" href="https://stark-arc-lab.vercel.app/contact.html">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/favicon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Stark Arc Lab">
+  <meta property="og:title" content="Direct Transmission & Contact | Stark Arc Lab">
+  <meta property="og:description" content="Contact Stark Arc Lab through a server-side validated, spam-protected form to suggest custom 3D Arc Reactor designs, Hall of Armor suits, or report bugs.">
+  <meta property="og:url" content="https://stark-arc-lab.vercel.app/contact.html">
+  <meta property="og:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Direct Transmission & Contact | Stark Arc Lab">
+  <meta name="twitter:description" content="Contact Stark Arc Lab through a server-side validated, spam-protected form to suggest custom 3D Arc Reactor designs, Hall of Armor suits, or report bugs.">
+  <meta name="twitter:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/analytics.js" defer></script>
+  <script src="/js/nav.js" defer></script>
+    <script src="/js/contact.js" defer></script>
+</head>
+<body>
+  <header class="hud-header">
+    <div class="hud-header-inner">
+      <a href="/index.html" class="brand-link">
+        <img src="/assets/favicon.svg" alt="Stark Arc Lab circular core emblem" class="brand-icon" width="30" height="30">
+        <span>STARK ARC LAB</span>
+      </a>
+      <button type="button" id="navToggle" class="nav-toggle" aria-expanded="false" aria-controls="primaryNav">MENU</button>
+      <nav aria-label="Primary Navigation">
+        <ul id="primaryNav" class="nav-links">
+          <li><a href="/index.html">Arc Reactor Bay</a></li>
+          <li><a href="/suits.html">Hall of Armor</a></li>
+          <li><a href="/contact.html" class="active">Contact</a></li>
+          <li><a href="/privacy.html">Privacy</a></li>
+          <li><a href="/terms.html">Terms</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page-container">
+    <div class="page-hero">
+      <p class="page-kicker">ENCRYPTED RELAY // SERVER-SIDE VERIFIED</p>
+      <h1>Direct Transmission</h1>
+      <p>Send feedback, report a WebGL issue, or propose a custom reactor or armor design. All transmissions are validated server-side with rate limiting, timing checks, and anti-spam verification.</p>
+    </div>
+
+    <div class="contact-layout">
+      <form id="contactForm" class="hud-form" novalidate>
+        <div class="field-group">
+          <label for="name">Operator Name</label>
+          <input type="text" id="name" name="name" required maxlength="80" autocomplete="name" placeholder="Enter your name">
+        </div>
+        <div class="field-group">
+          <label for="email">Return Email</label>
+          <input type="email" id="email" name="email" required maxlength="120" autocomplete="email" placeholder="you@example.com">
+        </div>
+        <div class="field-group">
+          <label for="subject">Transmission Subject</label>
+          <select id="subject" name="subject" required>
+            <option value="Custom Reactor Idea">Custom Arc Reactor Design Request</option>
+            <option value="Custom Suit Idea">Hall of Armor Suit Request</option>
+            <option value="Bug Report">WebGL or Performance Bug Report</option>
+            <option value="General Inquiry">General Project Inquiry</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="message">Message Payload</label>
+          <textarea id="message" name="message" rows="5" required minlength="10" maxlength="2000" placeholder="Write your message here (minimum 10 characters)"></textarea>
+        </div>
+
+        <div class="hp-field" aria-hidden="true">
+          <label for="company_website">Leave this field empty</label>
+          <input type="text" id="company_website" name="company_website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div class="field-group">
+          <label for="challengeAnswer" id="challengeLabel">SECURITY CHECK</label>
+          <input type="number" id="challengeAnswer" name="challengeAnswer" required inputmode="numeric" placeholder="Enter numeric answer">
+        </div>
+
+        <button type="submit" id="submitBtn" class="hud-btn hud-btn-primary">TRANSMIT MESSAGE</button>
+        <p id="formStatus" class="form-status" role="status" aria-live="polite"></p>
+      </form>
+
+      <aside class="hud-panel">
+        <div class="panel-heading">
+          <span>SECURITY PROTOCOLS</span>
+          <span class="status-tag">ACTIVE</span>
+        </div>
+        <ul class="spec-list">
+          <li><span>TRANSPORT</span><strong>HTTPS + HSTS</strong></li>
+          <li><span>HONEYPOT TRAP</span><strong>SERVER ENFORCED</strong></li>
+          <li><span>BOT TIMING GATE</span><strong>2.5s MINIMUM</strong></li>
+          <li><span>RATE LIMITER</span><strong>5 REQ / 15 MIN</strong></li>
+          <li><span>SANITIZATION</span><strong>SERVER-SIDE</strong></li>
+        </ul>
+        <p class="footer-copy">Review how submitted contact details are handled in our <a href="/privacy.html">Privacy Policy</a> and <a href="/terms.html">Terms and Conditions</a>.</p>
+        <a href="/index.html" class="hud-btn">BACK TO REACTOR BAY</a>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="hud-footer">
+    <div class="hud-footer-inner">
+      <ul class="footer-links">
+        <li><a href="/index.html">Arc Reactor Bay</a></li>
+        <li><a href="/suits.html">Hall of Armor</a></li>
+        <li><a href="/contact.html">Direct Transmission</a></li>
+        <li><a href="/privacy.html">Privacy Policy</a></li>
+        <li><a href="/terms.html">Terms &amp; Conditions</a></li>
+        <li><a href="/sitemap.xml">Sitemap</a></li>
+      </ul>
+      <p class="footer-copy">STARK ARC LAB // OPEN-SOURCE 3D WEBGL PROJECT BY DEBARGHA MONDAL</p>
+    </div>
+  </footer>
+</body>
+</html>
