@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hall of Armor 3D Suit Simulator | Stark Arc Lab</title>
-  <meta name="description" content="Interactive 3D Hall of Armor simulator with articulated Iron Man suits, piece-by-piece holographic assembly, palm repulsors, chest unibeam, flight hover thrusters, and movie GLB support.">
+  <meta name="description" content="Interactive 3D Hall of Armor simulator with articulated multi-panel Iron Man suits, direct cursor joint posing, 3D part disassembly, repulsors, unibeam, and flight hover thrusters.">
   <link rel="canonical" href="https://stark-arc-lab.vercel.app/suits.html">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png">
@@ -12,14 +12,14 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Stark Arc Lab">
   <meta property="og:title" content="Hall of Armor 3D Suit Simulator | Stark Arc Lab">
-  <meta property="og:description" content="Interactive 3D Hall of Armor simulator featuring articulated Iron Man armor, repulsors, unibeam, flight thrusters, and holographic suit-up.">
+  <meta property="og:description" content="Grab and pose 3D Iron Man armor limbs directly with your cursor, pull apart holographic armor plates, and fire repulsors or unibeam.">
   <meta property="og:url" content="https://stark-arc-lab.vercel.app/suits.html">
   <meta property="og:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Hall of Armor 3D Suit Simulator | Stark Arc Lab">
-  <meta name="twitter:description" content="Interactive 3D Hall of Armor simulator with repulsors, unibeam, and holographic assembly.">
+  <meta name="twitter:description" content="Interactive 3D Hall of Armor simulator with direct cursor limb posing and holographic armor disassembly.">
   <meta name="twitter:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -83,16 +83,26 @@
       <div class="stage-canvas-wrap corner-frame">
         <div class="canvas-hud-top">
           <div id="activeSuitBadge" class="canvas-badge">GANTRY BAY // MARK III</div>
-          <div class="canvas-badge">INTERACTIVE SIMULATOR</div>
+          <div id="cursorPartBadge" class="canvas-badge">CURSOR: GRAB ANY PART TO MOVE</div>
         </div>
         <canvas id="suitCanvas" aria-label="Interactive 3D Iron Man Armor Gantry viewport"></canvas>
         <div class="canvas-hud-bottom">
-          <div class="canvas-hint">KEYS: [F] FACEPLATE | [R] REPULSORS | [U] UNIBEAM | [T] FLIGHT | [A] HOLO ASSEMBLY</div>
-          <div class="canvas-hint">MOVE MOUSE: HEAD TRACKING</div>
+          <div class="canvas-hint">DRAG LIMB/HEAD TO POSE | CLICK FACEPLATE OR CHEST CORE | DRAG SPACE TO ORBIT</div>
+          <div class="canvas-hint">KEYS: [F] [R] [U] [T] [A] [1-5]</div>
         </div>
       </div>
 
       <aside class="hud-panel">
+        <div class="panel-heading">
+          <span>CURSOR MANIPULATION</span>
+          <span class="status-tag">DIRECT 3D</span>
+        </div>
+        <div class="btn-grid">
+          <button type="button" id="btnModePose" class="hud-btn active">POSE JOINTS</button>
+          <button type="button" id="btnModePull" class="hud-btn">DRAG PARTS</button>
+        </div>
+        <button type="button" id="btnResetPose" class="hud-btn hud-btn-amber">RESET POSE / SNAP PARTS</button>
+
         <div class="panel-heading">
           <span>COMBAT &amp; SYSTEMS</span>
           <span class="status-tag">GAME HUD</span>

@@ -2,13 +2,13 @@
   let ctx = null;
   let noiseBuffer = null;
   let enabled = false;
+  let activeVoiceSource = null;
+  const voiceCache = {};
 
-  // Continuous Reactor Hum Nodes
   let humOsc1 = null;
   let humOsc2 = null;
   let humGain = null;
 
-  // Continuous Jet Thruster Nodes
   let jetSource = null;
   let jetFilter = null;
   let jetGain = null;
@@ -49,12 +49,92 @@
     if (!enabled) {
       setReactorHum(false, 0);
       setThrusters(false);
+      stopVoice();
     }
     return enabled;
   }
 
   function isEnabled() {
     return enabled;
+  }
+
+  function stopVoice() {
+    if (activeVoiceSource) {
+      try { activeVoiceSource.stop(); } catch (e) {}
+      activeVoiceSource = null;
+    }
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+  }
+
+  // Plays recorded British Neural MP3 with subtle Stark workshop presence + faint echo
+  async function playVoiceClip(clipKey, fallbackText) {
+    if (!unlock()) return;
+    stopVoice();
+    const url = "/assets/audio/" + clipKey + ".mp3";
+    try {
+      let audioBuf = voiceCache[clipKey];
+      if (!audioBuf) {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error("Clip not found");
+        const arr = await resp.arrayBuffer();
+        audioBuf = await ctx.decodeAudioData(arr);
+        voiceCache[clipKey] = audioBuf;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+
+      // Subtle Stark Lab Acoustic Chain (Warm clarity + crisp presence + gentle lab room air)
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 95;
+
+      const presence = ctx.createBiquadFilter();
+      presence.type = "peaking";
+      presence.frequency.value = 2800;
+      presence.Q.value = 1.2;
+      presence.gain.value = 3.2;
+
+      const dryGain = ctx.createGain();
+      dryGain.gain.value = 1.05;
+
+      const delay = ctx.createDelay();
+      delay.delayTime.value = 0.042;
+      const wetFilter = ctx.createBiquadFilter();
+      wetFilter.type = "bandpass";
+      wetFilter.frequency.value = 1800;
+      const wetGain = ctx.createGain();
+      wetGain.gain.value = 0.14;
+
+      src.connect(hp);
+      hp.connect(presence);
+      presence.connect(dryGain);
+      dryGain.connect(ctx.destination);
+
+      presence.connect(delay);
+      delay.connect(wetFilter);
+      wetFilter.connect(wetGain);
+      wetGain.connect(ctx.destination);
+
+      activeVoiceSource = src;
+      src.onended = function () {
+        if (activeVoiceSource === src) activeVoiceSource = null;
+      };
+      src.start(0);
+    } catch (err) {
+      if (fallbackText && "speechSynthesis" in window) {
+        const utter = new SpeechSynthesisUtterance(fallbackText);
+        const voices = window.speechSynthesis.getVoices();
+        const best = voices.find(function (v) { return /en-GB/i.test(v.lang) && /natural|online|ryan|george|daniel/i.test(v.name); })
+          || voices.find(function (v) { return /en-GB/i.test(v.lang); });
+        if (best) utter.voice = best;
+        utter.rate = 0.94;
+        utter.pitch = 0.9;
+        window.speechSynthesis.speak(utter);
+      }
+    }
   }
 
   function playNoiseBurst(startTime, duration, freqStart, freqEnd, q, peakGain) {
@@ -101,29 +181,25 @@
     playNoiseBurst(startTime, 0.06, 2600, 700, 2.2, 0.22 * scale);
   }
 
-  // 1. J.A.R.V.I.S. Full Boot Sequence Audio
   function playBootSequence() {
     if (!unlock()) return;
     const now = ctx.currentTime;
 
-    // Deep reactor turbine spin-up
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
     sub.type = "sine";
     sub.frequency.setValueAtTime(36, now);
     sub.frequency.exponentialRampToValueAtTime(128, now + 1.5);
     subG.gain.setValueAtTime(0.001, now);
-    subG.gain.linearRampToValueAtTime(0.22, now + 0.45);
+    subG.gain.linearRampToValueAtTime(0.18, now + 0.45);
     subG.gain.exponentialRampToValueAtTime(0.0001, now + 1.9);
     sub.connect(subG);
     subG.connect(ctx.destination);
     sub.start(now);
     sub.stop(now + 1.95);
 
-    // Rising holographic scan sweep
-    playNoiseBurst(now + 0.05, 1.35, 180, 2800, 5.5, 0.14);
+    playNoiseBurst(now + 0.05, 1.3, 180, 2600, 5.5, 0.11);
 
-    // 4 Diagnostic HUD telemetry pings
     [0.15, 0.52, 0.9, 1.28].forEach(function (offset, idx) {
       const t = now + offset;
       const osc = ctx.createOscillator();
@@ -131,7 +207,7 @@
       osc.type = "sine";
       osc.frequency.setValueAtTime(880 + idx * 240, t);
       osc.frequency.exponentialRampToValueAtTime(1320 + idx * 260, t + 0.09);
-      g.gain.setValueAtTime(0.075, t);
+      g.gain.setValueAtTime(0.06, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
       osc.connect(g);
       g.connect(ctx.destination);
@@ -139,7 +215,6 @@
       osc.stop(t + 0.12);
     });
 
-    // Final Stark holographic chord lock-in
     const chord = [440, 659.25, 880, 1108.73];
     chord.forEach(function (freq) {
       const osc = ctx.createOscillator();
@@ -147,22 +222,25 @@
       osc.type = "triangle";
       osc.frequency.setValueAtTime(freq, now + 1.48);
       g.gain.setValueAtTime(0.001, now + 1.48);
-      g.gain.linearRampToValueAtTime(0.055, now + 1.56);
+      g.gain.linearRampToValueAtTime(0.045, now + 1.56);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 2.35);
       osc.connect(g);
       g.connect(ctx.destination);
       osc.start(now + 1.48);
       osc.stop(now + 2.4);
     });
-    playMetalClank(now + 1.48, 0.65);
+    playMetalClank(now + 1.48, 0.55);
+
+    playVoiceClip(
+      "jarvis-boot",
+      "Good evening, sir. Allow me to introduce myself. I am Jarvis. Systems are now fully operational."
+    );
   }
 
-  // 2. Signature Iron Man Repulsor Whine + Concussive Blast
   function playRepulsor() {
     if (!enabled && !unlock()) return;
     const now = ctx.currentTime;
 
-    // Phase A: High-pitched rising turbine charge (0.0s -> 0.56s)
     const whine1 = ctx.createOscillator();
     const whine2 = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
@@ -193,7 +271,6 @@
     whine1.stop(now + 0.6);
     whine2.stop(now + 0.6);
 
-    // Phase B: Concussive Plasma Blast (+0.58s)
     const blastT = now + 0.58;
     const punch = ctx.createOscillator();
     const punchG = ctx.createGain();
@@ -211,12 +288,10 @@
     playNoiseBurst(blastT + 0.02, 0.55, 1100, 220, 3.2, 0.18);
   }
 
-  // 3. Chest Unibeam Overload Charge + Plasma Roar
   function playUnibeam() {
     if (!enabled && !unlock()) return;
     const now = ctx.currentTime;
 
-    // Charge-up (0.0 -> 0.42s)
     const ch1 = ctx.createOscillator();
     const ch2 = ctx.createOscillator();
     const chG = ctx.createGain();
@@ -237,7 +312,6 @@
     ch1.stop(now + 0.46);
     ch2.stop(now + 0.46);
 
-    // Beam Discharge (+0.43s -> 1.45s)
     const fireT = now + 0.43;
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
@@ -260,11 +334,9 @@
     playNoiseBurst(fireT, 0.85, 4200, 900, 4.0, 0.16);
   }
 
-  // 4. Mechanical Titanium Faceplate Servo + Latch
   function playFaceplate(opening) {
     if (!enabled && !unlock()) return;
     const now = ctx.currentTime;
-
     const servo = ctx.createOscillator();
     const sf = ctx.createBiquadFilter();
     const sg = ctx.createGain();
@@ -281,21 +353,16 @@
     sg.connect(ctx.destination);
     servo.start(now);
     servo.stop(now + 0.19);
-
     playMetalClank(now + 0.15, opening ? 0.75 : 1.15);
   }
 
-  // 5. Suit-Up Multi-Plate Assembly Clanks + Power Lock
   function playAssembly() {
     if (!enabled && !unlock()) return;
     const now = ctx.currentTime;
-    const hits = [0.04, 0.17, 0.31, 0.44, 0.59, 0.74];
-    hits.forEach(function (t, i) {
+    [0.04, 0.17, 0.31, 0.44, 0.59, 0.74].forEach(function (t, i) {
       playMetalClank(now + t, 0.75 + i * 0.08);
       playNoiseBurst(now + t - 0.03, 0.08, 1200 + i * 180, 600, 3.5, 0.1);
     });
-
-    // Final chest reactor lock chime
     const lockT = now + 0.86;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
@@ -310,7 +377,22 @@
     osc.stop(lockT + 0.48);
   }
 
-  // 6. Continuous Jet Flight Thrusters
+  function playServoTick() {
+    if (!enabled || !ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.055);
+    g.gain.setValueAtTime(0.045, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
   function setThrusters(active) {
     if (active) {
       if (!enabled && !unlock()) return;
@@ -319,15 +401,12 @@
         jetSource = ctx.createBufferSource();
         jetSource.buffer = noiseBuffer;
         jetSource.loop = true;
-
         jetFilter = ctx.createBiquadFilter();
         jetFilter.type = "bandpass";
         jetFilter.frequency.value = 420;
         jetFilter.Q.value = 0.85;
-
         jetGain = ctx.createGain();
         jetGain.gain.value = 0.0001;
-
         jetSource.connect(jetFilter);
         jetFilter.connect(jetGain);
         jetGain.connect(ctx.destination);
@@ -342,7 +421,6 @@
         jetWhineGain.connect(ctx.destination);
         jetWhine.start();
       }
-      // Ignition boom + sustain
       playNoiseBurst(now, 0.42, 1600, 220, 1.0, 0.32);
       jetFilter.frequency.setTargetAtTime(520, now, 0.25);
       jetGain.gain.setTargetAtTime(0.22, now, 0.2);
@@ -357,7 +435,6 @@
     }
   }
 
-  // 7. Continuous Arc Reactor Electromagnetic Hum
   function setReactorHum(active, powerPercent) {
     if (!ctx) return;
     if (!humGain && active && enabled) {
@@ -366,14 +443,12 @@
       const lp = ctx.createBiquadFilter();
       lp.type = "lowpass";
       lp.frequency.value = 280;
-
       humOsc1 = ctx.createOscillator();
       humOsc1.type = "sawtooth";
       humOsc1.frequency.value = 52;
       humOsc2 = ctx.createOscillator();
       humOsc2.type = "triangle";
       humOsc2.frequency.value = 104.5;
-
       humOsc1.connect(lp);
       humOsc2.connect(lp);
       lp.connect(humGain);
@@ -412,35 +487,20 @@
 
   function playUiLock() {
     if (!enabled) return;
-    const now = ctx.currentTime;
-    playMetalClank(now, 0.55);
-  }
-
-    function speakJarvis(text) {
-    if (!("speechSynthesis" in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      const voices = window.speechSynthesis.getVoices();
-      const british = voices.find(function (v) { return /en-GB/i.test(v.lang) && /male|daniel|george|ryan/i.test(v.name); }) || voices.find(function (v) { return /en-GB/i.test(v.lang); });
-      if (british) utter.voice = british;
-      utter.rate = 0.96;
-      utter.pitch = 0.92;
-      utter.volume = 0.9;
-      window.speechSynthesis.speak(utter);
-    } catch (e) {}
+    playMetalClank(ctx.currentTime, 0.55);
   }
 
   window.StarkSFX = {
-    speakJarvis: speakJarvis,
     unlock: unlock,
     setEnabled: setEnabled,
     isEnabled: isEnabled,
+    playVoiceClip: playVoiceClip,
     playBootSequence: playBootSequence,
     playRepulsor: playRepulsor,
     playUnibeam: playUnibeam,
     playFaceplate: playFaceplate,
     playAssembly: playAssembly,
+    playServoTick: playServoTick,
     setThrusters: setThrusters,
     setReactorHum: setReactorHum,
     playReactorPower: playReactorPower,
