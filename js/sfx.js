@@ -416,7 +416,23 @@
     playMetalClank(now, 0.55);
   }
 
+    function speakJarvis(text) {
+    if (!("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      const voices = window.speechSynthesis.getVoices();
+      const british = voices.find(function (v) { return /en-GB/i.test(v.lang) && /male|daniel|george|ryan/i.test(v.name); }) || voices.find(function (v) { return /en-GB/i.test(v.lang); });
+      if (british) utter.voice = british;
+      utter.rate = 0.96;
+      utter.pitch = 0.92;
+      utter.volume = 0.9;
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+
   window.StarkSFX = {
+    speakJarvis: speakJarvis,
     unlock: unlock,
     setEnabled: setEnabled,
     isEnabled: isEnabled,

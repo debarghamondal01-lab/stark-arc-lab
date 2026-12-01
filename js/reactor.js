@@ -536,7 +536,7 @@
     if (bootStartPanel) bootStartPanel.style.display = "none";
     bootSpinBoost = 6.5;
     if (window.StarkSFX) {
-      window.StarkSFX.playBootSequence();
+      window.StarkSFX.playBootSequence(); window.StarkSFX.speakJarvis("Allow me to introduce myself. I am Jarvis. Calibrating holographic interface. Systems are now fully operational.");
       syncAudioButton();
     }
     let step = 0;
