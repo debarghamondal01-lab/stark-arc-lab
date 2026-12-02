@@ -1,204 +1,32 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Arc Reactor Bay | Stark Arc Lab 3D WebGL Workbench</title>
-  <meta name="description" content="Interactive 3D Iron Man Arc Reactor workbench inspired by J.A.R.V.I.S. Inspect 6 custom and classic reactor cores with exploded internal view, ignition controls, and live telemetry.">
-  <link rel="canonical" href="https://stark-arc-lab.vercel.app/">
-  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png">
-  <link rel="apple-touch-icon" href="/assets/favicon.png">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Stark Arc Lab">
-  <meta property="og:title" content="Arc Reactor Bay | Stark Arc Lab 3D WebGL Workbench">
-  <meta property="og:description" content="Interactive 3D Iron Man Arc Reactor workbench inspired by J.A.R.V.I.S. Inspect 6 custom and classic reactor cores with exploded internal view, ignition controls, and live telemetry.">
-  <meta property="og:url" content="https://stark-arc-lab.vercel.app/">
-  <meta property="og:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Arc Reactor Bay | Stark Arc Lab 3D WebGL Workbench">
-  <meta name="twitter:description" content="Interactive 3D Iron Man Arc Reactor workbench inspired by J.A.R.V.I.S.">
-  <meta name="twitter:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css">
-  <script src="/js/analytics.js" defer></script>
-  <script src="/js/nav.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js" defer></script>
-  <script src="/js/sfx.js" defer></script>
-  <script src="/js/reactor.js" defer></script>
+  <meta name="description" content="Interactive 3D Iron Man Arc Reactor workbench and Hall of Armor built with React and Three.js. Inspect 6 reactor cores with exploded layers and real 3D Iron Man armors." />
+  <link rel="canonical" href="https://stark-arc-lab.vercel.app/" />
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png" />
+  <link rel="apple-touch-icon" href="/assets/favicon.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Stark Arc Lab" />
+  <meta property="og:title" content="Arc Reactor Bay | Stark Arc Lab 3D WebGL Workbench" />
+  <meta property="og:description" content="Interactive 3D Iron Man Arc Reactor workbench and Hall of Armor built with React, Three.js, and real-time HDR WebGL bloom." />
+  <meta property="og:url" content="https://stark-arc-lab.vercel.app/" />
+  <meta property="og:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Stark Arc Lab | 3D Arc Reactor & Hall of Armor" />
+  <meta name="twitter:description" content="Interactive 3D Arc Reactor Bay and Hall of Armor powered by React and Three.js." />
+  <meta name="twitter:image" content="https://stark-arc-lab.vercel.app/assets/og-preview.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 </head>
 <body>
-  <header class="hud-header">
-    <div class="hud-header-inner">
-      <a href="/index.html" class="brand-link">
-        <img src="/assets/favicon.svg" alt="Stark Arc Lab circular core emblem" class="brand-icon" width="30" height="30">
-        <span>STARK ARC LAB</span>
-      </a>
-      <button type="button" id="navToggle" class="nav-toggle" aria-expanded="false" aria-controls="primaryNav">MENU</button>
-      <nav aria-label="Primary Navigation">
-        <ul id="primaryNav" class="nav-links">
-          <li><a href="/index.html" class="active">Arc Reactor Bay</a></li>
-          <li><a href="/suits.html">Hall of Armor</a></li>
-          <li><a href="/contact.html">Contact</a></li>
-          <li><a href="/privacy.html">Privacy</a></li>
-          <li><a href="/terms.html">Terms</a></li>
-        </ul>
-      </nav>
-    </div>
-  </header>
-
-  <div id="jarvisBoot" class="jarvis-boot" role="dialog" aria-modal="true" aria-labelledby="bootHeading">
-    <div class="boot-box">
-      <div class="boot-header">
-        <h1 id="bootHeading" class="boot-title">J.A.R.V.I.S. CORE INITIALIZATION</h1>
-        <button type="button" id="btnSkipBoot" class="hud-btn">SKIP BOOT</button>
-      </div>
-
-      <div id="bootStartPanel" style="margin-bottom: 1.1rem;">
-        <p style="color:#8BA6B8; margin-bottom: 0.9rem;">Activate J.A.R.V.I.S. voice diagnostics, 3D holographic calibration rings, and turbine startup audio.</p>
-        <button type="button" id="btnEngageJarvis" class="hud-btn hud-btn-primary">ENGAGE J.A.R.V.I.S. SYSTEM (AUDIO ON)</button>
-      </div>
-
-      <div id="bootLog" class="boot-log"></div>
-      <div class="boot-bar-track"><div id="bootFill" class="boot-bar-fill"></div></div>
-
-      <div id="bootChooser" class="boot-chooser">
-        <p class="control-label"><span>SELECT INITIAL ARC REACTOR TO DEPLOY ON STAGE:</span></p>
-        <div class="chooser-grid">
-          <button type="button" class="chooser-tile" data-choose="mk1"><strong>MARK I</strong><span>Palladium 10-Coil Prototype</span></button>
-          <button type="button" class="chooser-tile" data-choose="mk3"><strong>MARK III</strong><span>Precision Toroidal Core</span></button>
-          <button type="button" class="chooser-tile" data-choose="mk6"><strong>MARK VI</strong><span>Triangular New Element</span></button>
-          <button type="button" class="chooser-tile" data-choose="mk50"><strong>MARK L</strong><span>Nanotech Matrix Core</span></button>
-          <button type="button" class="chooser-tile" data-choose="mkx"><strong>MK-X CRYO-PULSE</strong><span>Custom Twin-Gyro Design</span></button>
-          <button type="button" class="chooser-tile" data-choose="mkomega"><strong>MK-OMEGA SOLAR</strong><span>Custom Gold-Titanium Core</span></button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <main>
-    <section class="stage-shell" aria-label="Interactive 3D Arc Reactor Bay">
-      <aside class="hud-panel">
-        <div class="panel-heading">
-          <span>CORE SELECTION</span>
-          <span class="status-tag">6 UNITS</span>
-        </div>
-        <div class="selector-list">
-          <button type="button" class="unit-card reactor-select-btn" data-reactor="mk1"><span class="unit-name">MARK I</span><span class="unit-sub">Palladium Cage Prototype</span></button>
-          <button type="button" class="unit-card reactor-select-btn active" data-reactor="mk3"><span class="unit-name">MARK III</span><span class="unit-sub">Toroidal Malibu Core</span></button>
-          <button type="button" class="unit-card reactor-select-btn" data-reactor="mk6"><span class="unit-name">MARK VI</span><span class="unit-sub">Inverted Triangle Aperture</span></button>
-          <button type="button" class="unit-card reactor-select-btn" data-reactor="mk50"><span class="unit-name">MARK L</span><span class="unit-sub">Nanotech Matrix Core</span></button>
-          <button type="button" class="unit-card reactor-select-btn" data-reactor="mkx"><span class="unit-name">MK-X CRYO-PULSE</span><span class="unit-sub">Custom Twin-Gyro Build</span></button>
-          <button type="button" class="unit-card reactor-select-btn" data-reactor="mkomega"><span class="unit-name">MK-OMEGA SOLAR</span><span class="unit-sub">Custom Gold-Titanium Forge</span></button>
-        </div>
-
-        <div class="panel-heading">
-          <span>ENGINEERING SPECS</span>
-          <span class="status-tag">CAD</span>
-        </div>
-        <ul class="spec-list">
-          <li><span>CORE ELEMENT</span><strong id="specElement">Palladium Isotope</strong></li>
-          <li><span>ARCHITECTURE</span><strong id="specGeometry">Precision Segmented Torus</strong></li>
-          <li><span>EM COILS</span><strong id="specCoils">10 EM Units</strong></li>
-          <li><span>RATED OUTPUT</span><strong id="specMaxOutput">8.0 GJ/s</strong></li>
-        </ul>
-      </aside>
-
-      <div class="stage-canvas-wrap corner-frame">
-        <div class="canvas-hud-top">
-          <div id="activeReactorBadge" class="canvas-badge">ACTIVE CORE // MARK III - TOROIDAL COIL</div>
-          <div class="canvas-badge">WEBGL 3D LIVE</div>
-        </div>
-        <canvas id="reactorCanvas" aria-label="Interactive 3D Iron Man Arc Reactor viewport"></canvas>
-        <div class="canvas-hud-bottom">
-          <div class="canvas-hint">DRAG TO ORBIT 360 DEG | SCROLL TO ZOOM</div>
-          <div class="canvas-hint">USE SLIDERS TO INSPECT INTERNAL LAYERS</div>
-        </div>
-      </div>
-
-      <aside class="hud-panel">
-        <div class="panel-heading">
-          <span>CORE CONTROLS</span>
-          <span class="status-tag">INTERACTIVE</span>
-        </div>
-
-        <div class="btn-stack">
-          <button type="button" id="btnIgnite" class="hud-btn active">SHUTDOWN CORE</button>
-        </div>
-
-        <div class="control-group">
-          <label for="sliderExplode" class="control-label">
-            <span>INTERNAL STRUCTURE</span>
-            <strong id="explodeReadout">0%</strong>
-          </label>
-          <input type="range" id="sliderExplode" class="hud-range" min="0" max="100" value="0">
-        </div>
-
-        <div class="control-group">
-          <label for="sliderPower" class="control-label">
-            <span>POWER THROTTLE</span>
-            <strong id="powerReadout">80%</strong>
-          </label>
-          <input type="range" id="sliderPower" class="hud-range" min="10" max="120" value="80">
-        </div>
-
-        <div class="btn-grid">
-          <button type="button" id="btnWireframe" class="hud-btn">X-RAY CAD</button>
-          <button type="button" id="btnAutoRotate" class="hud-btn active">AUTO ORBIT</button>
-          <button type="button" id="btnAudio" class="hud-btn hud-btn-amber">AUDIO: OFF</button>
-          <button type="button" id="btnResetCam" class="hud-btn">RESET VIEW</button>
-        </div>
-
-        <div class="panel-heading">
-          <span>LIVE TELEMETRY</span>
-          <span class="status-tag">SIMULATED</span>
-        </div>
-        <div class="telemetry-grid">
-          <div class="telemetry-box"><span class="telemetry-label">OUTPUT</span><strong id="telOutput" class="telemetry-val">6.40 GJ/s</strong></div>
-          <div class="telemetry-box"><span class="telemetry-label">CORE TEMP</span><strong id="telTemp" class="telemetry-val">1775 K</strong></div>
-          <div class="telemetry-box"><span class="telemetry-label">MAG FLUX</span><strong id="telFlux" class="telemetry-val">5.9 T</strong></div>
-          <div class="telemetry-box"><span class="telemetry-label">STATUS</span><strong id="telState" class="telemetry-val">ONLINE</strong></div>
-        </div>
-
-        <a href="/suits.html" class="hud-btn hud-btn-primary">ENTER HALL OF ARMOR</a>
-      </aside>
-    </section>
-
-    <section class="page-container">
-      <div class="info-grid">
-        <article class="info-card">
-          <img src="/assets/reactor-schematic.svg" alt="Technical blueprint diagram of a circular arc reactor electromagnetic coil assembly" width="320" height="200">
-          <h2>Exploded 6-Layer Reactor Inspection</h2>
-          <p>Separate the sapphire lens, outer housing bezel, electromagnetic coil ring, central plasma emitter, thermal backplate, and rear containment housing in real-time 3D WebGL.</p>
-          <a href="/contact.html" class="hud-btn">REQUEST CUSTOM CORE DESIGN</a>
-        </article>
-        <article class="info-card">
-          <img src="/assets/armor-schematic.svg" alt="Technical wireframe schematic of an articulated Iron Man armor helmet and chest emitter" width="320" height="200">
-          <h2>Hall of Armor 3D Suit Simulator</h2>
-          <p>Inspect interactive Iron Man suits with piece-by-piece holographic assembly, mouse head tracking, palm repulsors, chest unibeam, flight hover thrusters, and custom movie GLB model loading.</p>
-          <a href="/suits.html" class="hud-btn">LAUNCH SUIT GANTRY</a>
-        </article>
-      </div>
-    </section>
-  </main>
-
-  <footer class="hud-footer">
-    <div class="hud-footer-inner">
-      <ul class="footer-links">
-        <li><a href="/index.html">Arc Reactor Bay</a></li>
-        <li><a href="/suits.html">Hall of Armor</a></li>
-        <li><a href="/contact.html">Direct Transmission</a></li>
-        <li><a href="/privacy.html">Privacy Policy</a></li>
-        <li><a href="/terms.html">Terms &amp; Conditions</a></li>
-        <li><a href="/sitemap.xml">Sitemap</a></li>
-      </ul>
-      <p class="footer-copy">STARK ARC LAB // OPEN-SOURCE 3D WEBGL PROJECT BY DEBARGHA MONDAL</p>
-    </div>
-  </footer>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ function getClientIp(req) {
   return req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : "unknown";
 }
 
-module.exports = async function handler(req, res) {
+export default async function handler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store");
 
@@ -24,7 +24,6 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "METHOD NOT ALLOWED." });
   }
 
-  // Per-IP Rate Limiting
   const ip = getClientIp(req);
   const now = Date.now();
   const entry = rateWindow.get(ip) || { count: 0, start: now };
@@ -40,18 +39,15 @@ module.exports = async function handler(req, res) {
 
   const body = req.body || {};
 
-  // 1. Honeypot Spam Trap
   if (body.company_website && String(body.company_website).trim() !== "") {
     return res.status(400).json({ error: "AUTOMATED SUBMISSION BLOCKED." });
   }
 
-  // 2. Minimum Human Fill-Time Check (blocks instant bots)
   const loadedAt = Number(body.loadedAt);
   if (!Number.isFinite(loadedAt) || now - loadedAt < 2500 || now - loadedAt > 7200000) {
     return res.status(400).json({ error: "SUBMISSION TIMING INVALID. PLEASE RELOAD AND TRY AGAIN." });
   }
 
-  // 3. Server-Side Math Verification
   const a = Number(body.challengeA);
   const b = Number(body.challengeB);
   const ans = Number(body.challengeAnswer);
@@ -59,7 +55,6 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: "SECURITY CHALLENGE FAILED." });
   }
 
-  // 4. Input Sanitization & Validation
   const name = sanitize(body.name, 80);
   const email = sanitize(body.email, 120);
   const subject = sanitize(body.subject, 120);
@@ -71,7 +66,6 @@ module.exports = async function handler(req, res) {
   if (subject.length < 2) return res.status(400).json({ error: "ENTER A SUBJECT." });
   if (message.length < 10) return res.status(400).json({ error: "MESSAGE MUST BE AT LEAST 10 CHARACTERS." });
 
-  // 5. Optional Email Forwarding via Web3Forms if env var is configured in Vercel
   if (process.env.WEB3FORMS_ACCESS_KEY) {
     try {
       const fwRes = await fetch("https://api.web3forms.com/submit", {
@@ -79,19 +73,19 @@ module.exports = async function handler(req, res) {
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           access_key: process.env.WEB3FORMS_ACCESS_KEY,
-          name: name,
-          email: email,
+          name,
+          email,
           subject: "[Stark Arc Lab] " + subject,
-          message: message
+          message
         })
       });
       if (!fwRes.ok) {
         return res.status(502).json({ error: "UPSTREAM MAIL RELAY FAILED." });
       }
-    } catch (err) {
+    } catch {
       return res.status(502).json({ error: "UNABLE TO CONTACT MAIL RELAY." });
     }
   }
 
   return res.status(200).json({ ok: true, status: "TRANSMISSION VERIFIED" });
-};
+}
