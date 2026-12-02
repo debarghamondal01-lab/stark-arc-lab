@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, OrbitControls } from "@react-three/drei";
+import { ContactShadows, Environment, Lightformer, OrbitControls, Sparkles } from "@react-three/drei";
 import { EffectComposer, Bloom } from "@react-three/postprocessing";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
+import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
 
 export const SUIT_META = {
   mk7: {
@@ -27,15 +28,89 @@ export const SUIT_META = {
   },
   mk42: {
     name: "MARK XLII",
-    sub: "Autonomous Prehensile Gold Movie Armor",
+    sub: "Champagne Gold-Titanium Movie Armor",
     classLabel: "Autonomous Prehensile Suit",
-    alloy: "Champagne Gold-Titanium Alloy",
+    alloy: "Champagne Gold & Crimson Alloy",
     core: "Modular Chest Emitter",
     glow: "#4CF5FF"
+  },
+  mks: {
+    name: "MK-S NIGHTHAWK",
+    sub: "Stealth Obsidian Recon Movie Armor",
+    classLabel: "Stealth Tactical Recon",
+    alloy: "Matte Carbon-Obsidian Titanium",
+    core: "Low-Signature Cryo Core",
+    glow: "#00E5FF"
   }
 };
 
-function enhanceSuitHierarchy(rootObj, fallbackTexUrl) {
+// Recolors a GLB diffuse texture on an offscreen canvas (Red <-> Champagne Gold or Stealth Carbon)
+function createRecoloredTexture(sourceTex, mode) {
+  if (!sourceTex || !sourceTex.image || (mode !== "gold42" && mode !== "stealth")) return sourceTex;
+  try {
+    const img = sourceTex.image;
+    const w = img.width || img.naturalWidth;
+    const h = img.height || img.naturalHeight;
+    if (!w || !h) return sourceTex;
+
+    const scale = Math.min(1, 1024 / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * scale));
+    const ch = Math.max(1, Math.round(h * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, cw, ch);
+
+    const imgData = ctx.getImageData(0, 0, cw, ch);
+    const d = imgData.data;
+
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+
+      if (mode === "gold42") {
+        // Detect crimson red armor -> shift to warm champagne gold
+        if (r > 70 && r > g * 1.45 && r > b * 1.45) {
+          d[i] = Math.min(255, Math.round(r * 1.15 + 38));
+          d[i + 1] = Math.min(255, Math.round(r * 0.96 + 22));
+          d[i + 2] = Math.min(255, Math.round(r * 0.52 + 8));
+        }
+        // Detect bright gold plates -> shift to hotrod crimson accent
+        else if (r > 120 && g > 85 && b < g * 0.72 && r > b * 1.55) {
+          d[i] = Math.min(255, Math.round(r * 0.85));
+          d[i + 1] = Math.round(g * 0.16);
+          d[i + 2] = Math.round(b * 0.18);
+        }
+      } else if (mode === "stealth") {
+        // Keep bright cyan/white reactor & eye glow intact; convert armor plates to dark carbon-slate
+        const isCyanGlow = b > 140 && g > 130 && r < 140;
+        const isPureWhiteGlow = r > 225 && g > 225 && b > 225;
+        if (!isCyanGlow && !isPureWhiteGlow) {
+          const lum = r * 0.299 + g * 0.587 + b * 0.114;
+          d[i] = Math.round(lum * 0.17 + 10);
+          d[i + 1] = Math.round(lum * 0.22 + 14);
+          d[i + 2] = Math.round(lum * 0.29 + 19);
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    const nextTex = new THREE.CanvasTexture(canvas);
+    nextTex.flipY = sourceTex.flipY;
+    nextTex.wrapS = sourceTex.wrapS;
+    nextTex.wrapT = sourceTex.wrapT;
+    nextTex.colorSpace = THREE.SRGBColorSpace;
+    nextTex.needsUpdate = true;
+    return nextTex;
+  } catch {
+    return sourceTex;
+  }
+}
+
+function enhanceSuitHierarchy(rootObj, entry) {
   const box = new THREE.Box3().setFromObject(rootObj);
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
@@ -43,87 +118,117 @@ function enhanceSuitHierarchy(rootObj, fallbackTexUrl) {
   box.getCenter(center);
 
   const maxDim = Math.max(size.x, size.y, size.z) || 1;
-  const scale = 3.55 / maxDim;
+  const scale = 3.5 / maxDim;
   rootObj.scale.setScalar(scale);
-  rootObj.position.set(-center.x * scale, -box.min.y * scale - 1.66, -center.z * scale);
+  // Plant feet squarely on gantry upper platform (y = -1.57)
+  rootObj.position.set(-center.x * scale, -box.min.y * scale - 1.57, -center.z * scale);
   rootObj.updateMatrixWorld(true);
 
+  const tintMode = entry.tintMode || "none";
+  const isFbxMatte = tintMode === "fbx_matte" || entry.format === "fbx";
+
   let fallbackTexture = null;
-  if (fallbackTexUrl) {
+  if (entry.fallbackTexture) {
     const tl = new THREE.TextureLoader();
-    fallbackTexture = tl.load(fallbackTexUrl);
+    fallbackTexture = tl.load(entry.fallbackTexture);
     fallbackTexture.colorSpace = THREE.SRGBColorSpace;
   }
 
   const meshes = [];
-  const bones = { head: null, spine: null, leftArm: null, rightArm: null };
-  const boneHome = {};
-
-  const rootCenter = new THREE.Vector3(0, 0.1, 0);
-
   rootObj.traverse((node) => {
-    if (node.isBone || node.type === "Bone") {
-      const n = node.name.toLowerCase();
-      if (!bones.head && /head/.test(n)) bones.head = node;
-      else if (!bones.spine && /(spine2|spine1|chest|upperchest|spine)/.test(n)) bones.spine = node;
-      else if (!bones.leftArm && /(left.*arm|arm.*l|upperarm.*l|shoulder.*l)/.test(n) && !/fore/.test(n)) bones.leftArm = node;
-      else if (!bones.rightArm && /(right.*arm|arm.*r|upperarm.*r|shoulder.*r)/.test(n) && !/fore/.test(n)) bones.rightArm = node;
-    }
-
     if (node.isMesh) {
       node.castShadow = true;
       node.receiveShadow = true;
 
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       const upgraded = mats.map((m) => {
+        if (isFbxMatte) {
+          const mapTex = (m && m.map) ? m.map : fallbackTexture;
+          if (mapTex) mapTex.colorSpace = THREE.SRGBColorSpace;
+          return new THREE.MeshStandardMaterial({
+            color: new THREE.Color(0xffffff),
+            map: mapTex,
+            metalness: 0.24,
+            roughness: 0.48,
+            envMapIntensity: 0.65
+          });
+        }
+
         if (!m) {
           return new THREE.MeshPhysicalMaterial({
             color: 0xffffff,
             map: fallbackTexture,
-            metalness: 0.78,
-            roughness: 0.24,
-            clearcoat: 0.9,
+            metalness: 0.72,
+            roughness: 0.26,
+            clearcoat: 0.85,
             clearcoatRoughness: 0.14
           });
         }
+
         const cloned = m.clone();
         if (!cloned.map && fallbackTexture) {
           cloned.map = fallbackTexture;
           cloned.color = new THREE.Color(0xffffff);
         }
-        if ("metalness" in cloned) {
-          cloned.metalness = Math.max(cloned.metalness ?? 0.5, 0.68);
-          cloned.roughness = Math.min(cloned.roughness ?? 0.5, 0.34);
+        if (cloned.map && (tintMode === "gold42" || tintMode === "stealth")) {
+          cloned.map = createRecoloredTexture(cloned.map, tintMode);
+          cloned.color = new THREE.Color(0xffffff);
         }
-        if ("envMapIntensity" in cloned) cloned.envMapIntensity = 1.45;
+        if (tintMode === "stealth") {
+          if ("metalness" in cloned) cloned.metalness = 0.65;
+          if ("roughness" in cloned) cloned.roughness = 0.42;
+        } else {
+          if ("metalness" in cloned) cloned.metalness = Math.max(cloned.metalness ?? 0.5, 0.72);
+          if ("roughness" in cloned) cloned.roughness = Math.min(cloned.roughness ?? 0.45, 0.3);
+        }
+        if ("envMapIntensity" in cloned) cloned.envMapIntensity = 1.35;
         cloned.needsUpdate = true;
         return cloned;
       });
+
       node.material = Array.isArray(node.material) ? upgraded : upgraded[0];
-
-      // Compute outward explode vector for holographic disassembly
-      const mBox = new THREE.Box3().setFromObject(node);
-      const mCenter = new THREE.Vector3();
-      mBox.getCenter(mCenter);
-      const dir = mCenter.clone().sub(rootCenter);
-      if (dir.lengthSq() < 0.001) dir.set(0, 0.4, 0.4);
-      dir.normalize();
-
-      node.userData.homePos = node.position.clone();
-      node.userData.homeRot = node.rotation.clone();
-      node.userData.explodeDir = dir;
-      node.userData.manualPos = null;
-      node.userData.manualRot = null;
-      node.userData.label = (node.name || "ARMOR MODULE").replace(/_/g, " ").toUpperCase();
       meshes.push(node);
     }
   });
 
-  Object.keys(bones).forEach((k) => {
-    if (bones[k]) boneHome[k] = bones[k].rotation.clone();
+  // Assign clean HORIZONTAL/DEPTH world dissection vectors (fixes upward ceiling launch!)
+  const layerPattern = [
+    new THREE.Vector3(-1.55, 0, 0.25),
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(1.55, 0, 0.25),
+    new THREE.Vector3(0, 0, -1.15),
+    new THREE.Vector3(-0.9, 0.25, -0.7),
+    new THREE.Vector3(0.9, 0.25, -0.7)
+  ];
+
+  meshes.forEach((m, idx) => {
+    const homeWorld = new THREE.Vector3();
+    m.getWorldPosition(homeWorld);
+    m.userData.homeLocal = m.position.clone();
+    m.userData.homeWorld = homeWorld;
+    m.userData.dissectWorldVec = layerPattern[idx % layerPattern.length].clone();
+    m.userData.manualWorldOffset = null;
+    m.userData.layerLabel = "ARMOR LAYER 0" + (idx + 1);
   });
 
-  return { rootObj, meshes, bones, boneHome };
+  return { rootObj, meshes, isFbxMatte };
+}
+
+function HologramTether({ start, end, color }) {
+  const lineObj = useMemo(() => {
+    const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
+    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.75 });
+    return new THREE.Line(geo, mat);
+  }, [start, end, color]);
+
+  useEffect(() => {
+    return () => {
+      lineObj.geometry.dispose();
+      lineObj.material.dispose();
+    };
+  }, [lineObj]);
+
+  return <primitive object={lineObj} />;
 }
 
 function SuitStage({
@@ -140,31 +245,43 @@ function SuitStage({
   resetTrigger,
   onLoadStatus,
   onCursorLabel,
+  onHotspotFire,
   onServoTick
 }) {
   const { camera, gl } = useThree();
   const controlsRef = useRef();
   const stageRootRef = useRef();
   const scanRingRef = useRef();
+  const visorScanRef = useRef();
   const floorHaloRef = useRef();
-  const repulsorLRef = useRef();
-  const repulsorRRef = useRef();
-  const unibeamRef = useRef();
-  const shockRingRef = useRef();
-  const thrustLRef = useRef();
-  const thrustRRef = useRef();
-  const palmThrustLRef = useRef();
-  const palmThrustRRef = useRef();
+  const pedestalWashRef = useRef();
   const actionLightRef = useRef();
+  const cursorLightRef = useRef();
+
+  // Persistent VFX Groups (driven imperatively so React re-renders NEVER reset opacity to 0!)
+  const repulsorFxRef = useRef();
+  const palmOrbLRef = useRef();
+  const palmOrbRRef = useRef();
+  const palmBeamLRef = useRef();
+  const palmBeamRRef = useRef();
+
+  const unibeamFxRef = useRef();
+  const chestOrbRef = useRef();
+  const chestReticleRef = useRef();
+  const unibeamCoreRef = useRef();
+  const shockRing1Ref = useRef();
+  const shockRing2Ref = useRef();
+
+  const thrustersFxRef = useRef();
 
   const [loadedData, setLoadedData] = useState(null);
-  const [tetherPoints, setTetherPoints] = useState([]);
+  const [tethers, setTethers] = useState([]);
 
   const repulsorTimer = useRef(0);
   const unibeamTimer = useRef(0);
   const assemblyTimer = useRef(10);
+  const visorScanTimer = useRef(0);
   const smoothExplode = useRef(0);
-  const manualSuitTilt = useRef({ x: 0, y: 0 });
   const pointerPos = useRef({ x: 0, y: 0 });
   const dragState = useRef(null);
   const dragPlane = useMemo(() => new THREE.Plane(), []);
@@ -172,20 +289,38 @@ function SuitStage({
 
   const cfg = SUIT_META[suitKey] || SUIT_META.mk7;
 
-  // Load Movie 3D Model (.glb, .fbx, or .obj)
+  // Persistent glowing VFX materials (created once per suit glow color, never overwritten by JSX)
+  const vfxMats = useMemo(() => {
+    const cyan = new THREE.Color(cfg.glow);
+    return {
+      whiteCore: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false }),
+      cyanSheath: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.65, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
+      shock: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.9, toneMapped: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }),
+      flameInner: new THREE.MeshBasicMaterial({ color: 0xEEFFFF, transparent: true, opacity: 0.92, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
+      flameOuter: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.58, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
+      scan: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false })
+    };
+  }, [cfg.glow]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(vfxMats).forEach((m) => m.dispose());
+    };
+  }, [vfxMats]);
+
+  // Load 3D Movie Model
   useEffect(() => {
     let cancelled = false;
     setLoadedData(null);
-    setTetherPoints([]);
-    manualSuitTilt.current = { x: 0, y: 0 };
+    setTethers([]);
 
     const entry = customFile ? customFile : manifest ? manifest[suitKey] : null;
     if (!entry || !entry.url) {
-      onLoadStatus({ loading: false, progress: 100, error: "Model package not found in /models/" + suitKey });
+      onLoadStatus({ loading: false, progress: 100, error: "Armor data unavailable." });
       return;
     }
 
-    onLoadStatus({ loading: true, progress: 8, error: null });
+    onLoadStatus({ loading: true, progress: 10, error: null });
 
     const onProgress = (ev) => {
       if (cancelled) return;
@@ -196,10 +331,10 @@ function SuitStage({
 
     const onReady = (obj) => {
       if (cancelled) return;
-      const prepared = enhanceSuitHierarchy(obj, entry.fallbackTexture);
+      const prepared = enhanceSuitHierarchy(obj, entry);
       setLoadedData(prepared);
       assemblyTimer.current = 0;
-      onLoadStatus({ loading: false, progress: 100, error: null, meshCount: prepared.meshes.length });
+      onLoadStatus({ loading: false, progress: 100, error: null });
     };
 
     const onError = () => {
@@ -212,30 +347,22 @@ function SuitStage({
       new GLTFLoader().load(entry.url, (gltf) => onReady(gltf.scene), onProgress, onError);
     } else if (fmt === "fbx") {
       new FBXLoader().load(entry.url, (fbx) => onReady(fbx), onProgress, onError);
+    } else if (fmt === "dae") {
+      new ColladaLoader().load(entry.url, (dae) => onReady(dae.scene), onProgress, onError);
     } else if (fmt === "obj") {
       if (entry.mtlUrl) {
-        const mtlLoader = new MTLLoader();
-        mtlLoader.load(
-          entry.mtlUrl,
-          (materials) => {
-            materials.preload();
-            const objLoader = new OBJLoader();
-            objLoader.setMaterials(materials);
-            objLoader.load(entry.url, (obj) => onReady(obj), onProgress, onError);
-          },
-          undefined,
-          () => {
-            new OBJLoader().load(entry.url, (obj) => onReady(obj), onProgress, onError);
-          }
-        );
+        new MTLLoader().load(entry.mtlUrl, (materials) => {
+          materials.preload();
+          const objL = new OBJLoader();
+          objL.setMaterials(materials);
+          objL.load(entry.url, onReady, onProgress, onError);
+        }, undefined, () => new OBJLoader().load(entry.url, onReady, onProgress, onError));
       } else {
-        new OBJLoader().load(entry.url, (obj) => onReady(obj), onProgress, onError);
+        new OBJLoader().load(entry.url, onReady, onProgress, onError);
       }
     }
 
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [suitKey, manifest, customFile]);
 
   // Apply wireframe mode
@@ -247,25 +374,32 @@ function SuitStage({
     });
   }, [loadedData, wireframe]);
 
-  useEffect(() => { if (repulsorTrigger > 0) repulsorTimer.current = 1.12; }, [repulsorTrigger]);
-  useEffect(() => { if (unibeamTrigger > 0) unibeamTimer.current = 1.45; }, [unibeamTrigger]);
+  useEffect(() => { if (repulsorTrigger > 0) repulsorTimer.current = 1.25; }, [repulsorTrigger]);
+  useEffect(() => { if (unibeamTrigger > 0) unibeamTimer.current = 1.55; }, [unibeamTrigger]);
   useEffect(() => { if (assemblyTrigger > 0) assemblyTimer.current = 0; }, [assemblyTrigger]);
 
-  // Reset all cursor-moved parts and rotations
+  // Reset all dragged layers & camera
   useEffect(() => {
     if (!loadedData || resetTrigger === 0) return;
-    manualSuitTilt.current = { x: 0, y: 0 };
     loadedData.meshes.forEach((m) => {
-      m.position.copy(m.userData.homePos);
-      m.rotation.copy(m.userData.homeRot);
-      m.userData.manualPos = null;
-      m.userData.manualRot = null;
+      m.position.copy(m.userData.homeLocal);
+      m.userData.manualWorldOffset = null;
     });
-    setTetherPoints([]);
+    setTethers([]);
     if (controlsRef.current) controlsRef.current.reset();
   }, [resetTrigger, loadedData]);
 
-  // Pointer Move & Release Listeners for Direct 3D Cursor Manipulation
+  // Helper: Apply a world-space offset to a mesh accurately regardless of internal GLB rotation
+  const applyWorldOffsetToMesh = (mesh, worldDelta) => {
+    if (!mesh.parent) return;
+    const homeWorld = mesh.userData.homeLocal.clone();
+    mesh.parent.localToWorld(homeWorld);
+    const targetWorld = homeWorld.add(worldDelta);
+    mesh.parent.worldToLocal(targetWorld);
+    mesh.position.copy(targetWorld);
+  };
+
+  // Pointer Move & Release for Cursor Spotlight + Clamped Layer Dragging
   useEffect(() => {
     const dom = gl.domElement;
 
@@ -276,45 +410,32 @@ function SuitStage({
       pointerPos.current = { x: nx, y: ny };
 
       if (!dragState.current || !loadedData) return;
-      const dx = e.clientX - dragState.current.lastX;
-      const dy = e.clientY - dragState.current.lastY;
-      dragState.current.lastX = e.clientX;
-      dragState.current.lastY = e.clientY;
-
       const mesh = dragState.current.mesh;
-      if (interactionMode === "pull") {
-        const ray = new THREE.Raycaster();
-        ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
-        if (ray.ray.intersectPlane(dragPlane, dragHit)) {
-          const worldTarget = dragHit.clone().add(dragState.current.worldOffset);
-          if (mesh.parent) {
-            mesh.parent.worldToLocal(worldTarget);
-            mesh.position.copy(worldTarget);
-            mesh.userData.manualPos = mesh.position.clone();
-          }
-        }
-        // Refresh hologram tethers
-        const lines = [];
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+
+      if (ray.ray.intersectPlane(dragPlane, dragHit)) {
+        const delta = dragHit.clone().sub(dragState.current.startPoint);
+        // Clamp offset cleanly inside viewport (horizontal & depth focus)
+        delta.x = Math.max(-2.1, Math.min(2.1, delta.x));
+        delta.y = Math.max(-0.6, Math.min(0.6, delta.y));
+        delta.z = Math.max(-1.6, Math.min(1.6, delta.z));
+
+        const totalOffset = dragState.current.initialOffset.clone().add(delta);
+        mesh.userData.manualWorldOffset = totalOffset;
+        applyWorldOffsetToMesh(mesh, totalOffset);
+
+        const nextLines = [];
         loadedData.meshes.forEach((m) => {
-          if (m.userData.manualPos && m.parent) {
-            const a = m.userData.homePos.clone();
-            m.parent.localToWorld(a);
-            const b = new THREE.Vector3();
-            m.getWorldPosition(b);
-            if (a.distanceTo(b) > 0.08) lines.push([a, b]);
+          if (m.userData.manualWorldOffset && m.userData.manualWorldOffset.length() > 0.12 && m.parent) {
+            const hW = m.userData.homeLocal.clone();
+            m.parent.localToWorld(hW);
+            const cW = new THREE.Vector3();
+            m.getWorldPosition(cW);
+            nextLines.push({ start: hW, end: cW });
           }
         });
-        setTetherPoints(lines);
-      } else {
-        // Pose / Rotate armor section or full suit dynamically with cursor
-        if (loadedData.meshes.length > 2) {
-          mesh.rotation.y += dx * 0.014;
-          mesh.rotation.x += dy * 0.014;
-          mesh.userData.manualRot = mesh.rotation.clone();
-        } else {
-          manualSuitTilt.current.y = Math.max(-1.4, Math.min(1.4, manualSuitTilt.current.y + dx * 0.012));
-          manualSuitTilt.current.x = Math.max(-0.55, Math.min(0.55, manualSuitTilt.current.x + dy * 0.01));
-        }
+        setTethers(nextLines);
       }
     };
 
@@ -331,32 +452,39 @@ function SuitStage({
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
     };
-  }, [gl, camera, interactionMode, loadedData, dragPlane, dragHit]);
+  }, [gl, camera, loadedData, dragPlane, dragHit]);
 
-  // Main Animation Loop (Breathing, Cursor Tracking, Holo Explode, Combat Beams, Hover)
+  // Main Animation Loop
   useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
-    const breathe = Math.sin(t * 2.1) * 0.024;
+    const breathe = Math.sin(t * 2.1) * 0.022;
 
     if (floorHaloRef.current) floorHaloRef.current.rotation.z = t * 0.35;
 
-    // Holographic Scan Assembly Sweep
-    if (assemblyTimer.current < 1.8) {
+    // Live Stark Workshop Rim Spotlight following cursor
+    if (cursorLightRef.current) {
+      cursorLightRef.current.position.x += (pointerPos.current.x * 4.2 - cursorLightRef.current.position.x) * 0.1;
+      cursorLightRef.current.position.y += (pointerPos.current.y * 2.4 + 1.0 - cursorLightRef.current.position.y) * 0.1;
+    }
+
+    // Holographic Assembly Scan Sweep
+    if (assemblyTimer.current < 1.75) {
       assemblyTimer.current += delta;
-      const p = Math.min(1, assemblyTimer.current / 1.65);
+      const p = Math.min(1, assemblyTimer.current / 1.6);
       if (scanRingRef.current) {
-        scanRingRef.current.position.y = -1.65 + p * 3.6;
-        scanRingRef.current.material.opacity = Math.sin(p * Math.PI) * 0.92;
+        scanRingRef.current.visible = true;
+        scanRingRef.current.position.y = -1.6 + p * 3.65;
+        vfxMats.scan.opacity = Math.sin(p * Math.PI) * 0.95;
       }
       if (loadedData) {
-        const flashWire = p > 0.05 && p < 0.72;
+        const flashWire = p > 0.05 && p < 0.68;
         loadedData.meshes.forEach((m) => {
           const mats = Array.isArray(m.material) ? m.material : [m.material];
           mats.forEach((mat) => { if (mat) mat.wireframe = wireframe || flashWire; });
         });
       }
-    } else if (scanRingRef.current && scanRingRef.current.material.opacity > 0) {
-      scanRingRef.current.material.opacity = 0;
+    } else if (scanRingRef.current && scanRingRef.current.visible) {
+      scanRingRef.current.visible = false;
       if (loadedData) {
         loadedData.meshes.forEach((m) => {
           const mats = Array.isArray(m.material) ? m.material : [m.material];
@@ -365,147 +493,226 @@ function SuitStage({
       }
     }
 
-    // Smooth Holographic Explode Disassembly across all sub-meshes
+    // Helmet Visor Scan Ring (when user clicks Helmet)
+    if (visorScanTimer.current > 0) {
+      visorScanTimer.current = Math.max(0, visorScanTimer.current - delta);
+      if (visorScanRef.current) {
+        visorScanRef.current.visible = true;
+        visorScanRef.current.rotation.z = t * 5.0;
+        const s = 1 + (1.0 - visorScanTimer.current) * 0.45;
+        visorScanRef.current.scale.set(s, s, 1);
+      }
+    } else if (visorScanRef.current) {
+      visorScanRef.current.visible = false;
+    }
+
+    // True World-Space Horizontal Dissection (HOLO EXPLODE PARTS)
     const targetExp = explodePercent / 100;
-    smoothExplode.current += (targetExp - smoothExplode.current) * 0.1;
+    smoothExplode.current += (targetExp - smoothExplode.current) * 0.12;
     if (loadedData && loadedData.meshes.length > 1) {
-      const scaleInv = 1 / (loadedData.rootObj.scale.x || 1);
       loadedData.meshes.forEach((m) => {
-        if (!m.userData.manualPos) {
-          const offset = m.userData.explodeDir.clone().multiplyScalar(smoothExplode.current * 1.15 * scaleInv);
-          m.position.copy(m.userData.homePos).add(offset);
+        if (!m.userData.manualWorldOffset) {
+          const worldDelta = m.userData.dissectWorldVec.clone().multiplyScalar(smoothExplode.current);
+          applyWorldOffsetToMesh(m, worldDelta);
         }
       });
     }
 
-    // Living Suit Motion (Cursor Look-At + Breathing + Hover + Recoil)
-    const recoil = (repulsorTimer.current > 0 && repulsorTimer.current <= 0.56) ? -0.14 : (unibeamTimer.current > 0 && unibeamTimer.current <= 1.02 ? -0.2 : 0);
+    // Suit Hover Flight Lift (+1.15 units ABOVE pedestal!) + Subtle Parallax + Recoil
+    const repFire = repulsorTimer.current > 0 && repulsorTimer.current <= 0.64;
+    const uniFire = unibeamTimer.current > 0 && unibeamTimer.current <= 1.05;
+    const recoilX = uniFire ? -0.16 : repFire ? -0.1 : 0;
+    const shake = uniFire ? (Math.random() - 0.5) * 0.035 : repFire ? (Math.random() - 0.5) * 0.02 : 0;
+
     if (stageRootRef.current) {
-      const targetY = hoverMode ? 0.62 + Math.sin(t * 3.2) * 0.12 : breathe;
+      const targetY = hoverMode ? 1.15 + Math.sin(t * 3.4) * 0.1 : breathe;
       stageRootRef.current.position.y += (targetY - stageRootRef.current.position.y) * 0.1;
+      stageRootRef.current.position.x = shake;
 
-      const targetRotY = manualSuitTilt.current.y + pointerPos.current.x * 0.14;
-      const targetRotX = manualSuitTilt.current.x + (hoverMode ? -0.12 : recoil) - pointerPos.current.y * 0.06;
+      const targetRotY = pointerPos.current.x * 0.12;
+      const targetRotX = (hoverMode ? -0.14 : recoilX) - pointerPos.current.y * 0.04;
       stageRootRef.current.rotation.y += (targetRotY - stageRootRef.current.rotation.y) * 0.08;
-      stageRootRef.current.rotation.x += (targetRotX - stageRootRef.current.rotation.x) * 0.1;
+      stageRootRef.current.rotation.x += (targetRotX - stageRootRef.current.rotation.x) * 0.12;
     }
 
-    // Animate Rigged Bones if the Model has a Skeleton
-    if (loadedData && loadedData.bones) {
-      const { bones, boneHome } = loadedData;
-      if (bones.head && boneHome.head) {
-        bones.head.rotation.y = boneHome.head.y + pointerPos.current.x * 0.42;
-        bones.head.rotation.x = boneHome.head.x - pointerPos.current.y * 0.2;
-      }
-      if (bones.spine && boneHome.spine) {
-        bones.spine.rotation.x = boneHome.spine.x + breathe * 0.8;
-      }
-      if (bones.leftArm && boneHome.leftArm) {
-        const lift = repulsorTimer.current > 0 ? -1.15 : (hoverMode ? -0.22 : Math.sin(t * 1.5) * 0.04);
-        bones.leftArm.rotation.x += (boneHome.leftArm.x + lift - bones.leftArm.rotation.x) * 0.14;
-      }
-      if (bones.rightArm && boneHome.rightArm) {
-        const lift = repulsorTimer.current > 0 ? -1.15 : (hoverMode ? -0.22 : Math.sin(t * 1.5) * 0.04);
-        bones.rightArm.rotation.x += (boneHome.rightArm.x + lift - bones.rightArm.rotation.x) * 0.14;
-      }
-    }
-
-    // Repulsor Beam Sync
+    // 1. PALM REPULSORS (0.61s bright charge orbs -> 0.64s blazing dual plasma beams!)
     if (repulsorTimer.current > 0) {
       repulsorTimer.current = Math.max(0, repulsorTimer.current - delta);
-      const fire = repulsorTimer.current <= 0.56;
-      const alpha = fire ? Math.min(0.95, repulsorTimer.current * 2.4) : 0;
-      if (repulsorLRef.current) repulsorLRef.current.material.opacity = alpha;
-      if (repulsorRRef.current) repulsorRRef.current.material.opacity = alpha;
-      if (actionLightRef.current) actionLightRef.current.intensity = fire ? 7.0 : 2.8;
-    } else {
-      if (repulsorLRef.current) repulsorLRef.current.material.opacity = 0;
-      if (repulsorRRef.current) repulsorRRef.current.material.opacity = 0;
+      const rT = repulsorTimer.current;
+      if (repulsorFxRef.current) repulsorFxRef.current.visible = true;
+
+      if (rT > 0.64) {
+        // Charge-up phase: glowing orbs swell on both palms
+        const chargeProg = 1 - (rT - 0.64) / 0.61;
+        const orbScale = 0.25 + chargeProg * 1.15;
+        if (palmOrbLRef.current) palmOrbLRef.current.scale.setScalar(orbScale);
+        if (palmOrbRRef.current) palmOrbRRef.current.scale.setScalar(orbScale);
+        if (palmBeamLRef.current) palmBeamLRef.current.visible = false;
+        if (palmBeamRRef.current) palmBeamRRef.current.visible = false;
+        if (actionLightRef.current) actionLightRef.current.intensity = 2.5 + chargeProg * 4.5;
+      } else {
+        // Plasma blast phase: full blazing beams!
+        const blastFade = Math.min(1, rT / 0.45);
+        if (palmOrbLRef.current) palmOrbLRef.current.scale.setScalar(1.5 * blastFade);
+        if (palmOrbRRef.current) palmOrbRRef.current.scale.setScalar(1.5 * blastFade);
+        if (palmBeamLRef.current) {
+          palmBeamLRef.current.visible = true;
+          palmBeamLRef.current.scale.set(blastFade, 1, blastFade);
+        }
+        if (palmBeamRRef.current) {
+          palmBeamRRef.current.visible = true;
+          palmBeamRRef.current.scale.set(blastFade, 1, blastFade);
+        }
+        if (actionLightRef.current) actionLightRef.current.intensity = 9.0 * blastFade + 1.5;
+      }
+    } else if (repulsorFxRef.current) {
+      repulsorFxRef.current.visible = false;
     }
 
-    // Chest Unibeam Sync
+    // 2. CHEST UNIBEAM (0.5s reactor charge + spinning HUD reticle -> 1.05s massive cannon + shockwaves!)
     if (unibeamTimer.current > 0) {
       unibeamTimer.current = Math.max(0, unibeamTimer.current - delta);
-      const fire = unibeamTimer.current <= 1.02;
-      const alpha = fire ? Math.min(0.96, unibeamTimer.current * 1.8) : 0;
-      if (unibeamRef.current) unibeamRef.current.material.opacity = alpha;
-      if (shockRingRef.current) {
-        shockRingRef.current.material.opacity = alpha;
-        const sc = 1 + (1.02 - Math.min(1.02, unibeamTimer.current)) * 3.6;
-        shockRingRef.current.scale.set(sc, sc, 1);
+      const uT = unibeamTimer.current;
+      if (unibeamFxRef.current) unibeamFxRef.current.visible = true;
+
+      if (chestReticleRef.current) chestReticleRef.current.rotation.z = t * 6.0;
+
+      if (uT > 1.05) {
+        const cProg = 1 - (uT - 1.05) / 0.5;
+        if (chestOrbRef.current) chestOrbRef.current.scale.setScalar(0.35 + cProg * 1.45);
+        if (unibeamCoreRef.current) unibeamCoreRef.current.visible = false;
+        if (shockRing1Ref.current) shockRing1Ref.current.visible = false;
+        if (shockRing2Ref.current) shockRing2Ref.current.visible = false;
+        if (actionLightRef.current) actionLightRef.current.intensity = 3.0 + cProg * 6.0;
+      } else {
+        const bProg = 1 - uT / 1.05;
+        const fade = Math.min(1, uT / 0.35);
+        if (chestOrbRef.current) chestOrbRef.current.scale.setScalar(1.9 * fade);
+        if (unibeamCoreRef.current) {
+          unibeamCoreRef.current.visible = true;
+          unibeamCoreRef.current.scale.set(fade * (1 + Math.sin(t * 45) * 0.08), 1, fade * (1 + Math.sin(t * 45) * 0.08));
+        }
+        if (shockRing1Ref.current) {
+          shockRing1Ref.current.visible = true;
+          shockRing1Ref.current.position.z = 0.55 + bProg * 4.5;
+          shockRing1Ref.current.scale.setScalar(1 + bProg * 3.8);
+        }
+        if (shockRing2Ref.current) {
+          shockRing2Ref.current.visible = true;
+          const b2 = Math.max(0, bProg - 0.18);
+          shockRing2Ref.current.position.z = 0.55 + b2 * 5.2;
+          shockRing2Ref.current.scale.setScalar(1 + b2 * 4.2);
+        }
+        if (actionLightRef.current) actionLightRef.current.intensity = 11.0 * fade + 1.8;
       }
-      if (actionLightRef.current) actionLightRef.current.intensity = fire ? 8.5 : 3.2;
-    } else {
-      if (unibeamRef.current) unibeamRef.current.material.opacity = 0;
-      if (shockRingRef.current) {
-        shockRingRef.current.material.opacity = 0;
-        shockRingRef.current.scale.set(1, 1, 1);
-      }
+    } else if (unibeamFxRef.current) {
+      unibeamFxRef.current.visible = false;
       if (repulsorTimer.current <= 0 && actionLightRef.current) {
-        actionLightRef.current.intensity = hoverMode ? 3.5 : 1.6;
+        actionLightRef.current.intensity = hoverMode ? 4.2 : 1.6;
       }
     }
 
-    // Flight Thruster Flames
-    const thrustAlpha = hoverMode ? 0.78 + Math.sin(t * 28) * 0.16 : 0;
-    [thrustLRef, thrustRRef, palmThrustLRef, palmThrustRRef].forEach((r, idx) => {
-      if (r.current) r.current.material.opacity = idx < 2 ? thrustAlpha : thrustAlpha * 0.7;
-    });
+    // 3. FLIGHT AFTERBURNER THRUSTERS (Visible right under boots & palms + pulsing pedestal ground wash!)
+    if (thrustersFxRef.current) {
+      thrustersFxRef.current.visible = hoverMode;
+      if (hoverMode) {
+        const flicker = 0.88 + Math.sin(t * 36) * 0.16;
+        thrustersFxRef.current.scale.set(1, flicker, 1);
+      }
+    }
+    if (pedestalWashRef.current) {
+      pedestalWashRef.current.visible = hoverMode;
+      if (hoverMode) {
+        const wScale = 0.85 + Math.sin(t * 14) * 0.15;
+        pedestalWashRef.current.scale.set(wScale, wScale, 1);
+      }
+    }
   });
+
+  // Identify interactive hotspot zone from 3D world click point
+  const getHotspotFromPoint = (pt) => {
+    const suitY = stageRootRef.current ? stageRootRef.current.position.y : 0;
+    const relY = pt.y - suitY;
+    if (relY > 1.28) return { id: "helmet", label: "HOTSPOT // CLICK HELMET FOR VISOR SCAN" };
+    if (relY >= 0.42 && relY <= 1.28 && Math.abs(pt.x) < 0.34) return { id: "chest", label: "HOTSPOT // CLICK CHEST TO FIRE UNIBEAM" };
+    if (relY >= -0.35 && relY <= 1.15 && Math.abs(pt.x) >= 0.34) return { id: "arms", label: "HOTSPOT // CLICK ARM TO FIRE REPULSORS" };
+    return { id: "boots", label: "HOTSPOT // CLICK BOOTS TO TOGGLE FLIGHT" };
+  };
 
   const handlePointerDown = (e) => {
     if (!e.object || !e.object.isMesh) return;
-    e.stopPropagation();
-    if (controlsRef.current) controlsRef.current.enabled = false;
-    gl.domElement.style.cursor = "grabbing";
 
-    const mesh = e.object;
-    const worldPos = new THREE.Vector3();
-    mesh.getWorldPosition(worldPos);
-    const camDir = new THREE.Vector3();
-    camera.getWorldDirection(camDir);
-    dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), e.point);
-
-    dragState.current = {
-      mesh,
-      lastX: e.clientX,
-      lastY: e.clientY,
-      worldOffset: worldPos.clone().sub(e.point)
-    };
-    onServoTick();
+    if (interactionMode === "pull") {
+      e.stopPropagation();
+      if (controlsRef.current) controlsRef.current.enabled = false;
+      gl.domElement.style.cursor = "grabbing";
+      const mesh = e.object;
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+      dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), e.point);
+      dragState.current = {
+        mesh,
+        startPoint: e.point.clone(),
+        initialOffset: mesh.userData.manualWorldOffset ? mesh.userData.manualWorldOffset.clone() : new THREE.Vector3()
+      };
+      onServoTick();
+    }
   };
 
-  const handlePointerOver = (e) => {
-    if (!e.object || !e.object.isMesh) return;
+  const handleClick = (e) => {
+    if (interactionMode !== "interact" || !e.object || !e.object.isMesh) return;
+    if (e.delta > 6) return; // Ignore orbit drags
     e.stopPropagation();
-    gl.domElement.style.cursor = "grab";
-    const prefix = interactionMode === "pull" ? "DRAG OFF // " : "POSE // ";
-    onCursorLabel(prefix + (e.object.userData.label || "ARMOR MODULE"));
+    const spot = getHotspotFromPoint(e.point);
+    if (spot.id === "helmet") {
+      visorScanTimer.current = 1.0;
+      onServoTick();
+    } else {
+      onHotspotFire(spot.id);
+    }
+  };
+
+  const handlePointerMoveOnSuit = (e) => {
+    if (dragState.current || !e.object || !e.object.isMesh) return;
+    e.stopPropagation();
+    if (interactionMode === "pull") {
+      gl.domElement.style.cursor = "grab";
+      onCursorLabel("DRAG LAYER // " + (e.object.userData.layerLabel || "ARMOR MODULE"));
+    } else {
+      gl.domElement.style.cursor = "pointer";
+      const spot = getHotspotFromPoint(e.point);
+      onCursorLabel(spot.label);
+    }
   };
 
   const handlePointerOut = () => {
     if (!dragState.current) {
       gl.domElement.style.cursor = "default";
-      onCursorLabel(interactionMode === "pull" ? "MODE: DRAG ANY ARMOR PART OFF" : "CURSOR: GRAB & MOVE SUIT IN 3D");
+      onCursorLabel(
+        interactionMode === "pull"
+          ? "DRAG LAYERS: SLIDE ARMOR SHELLS APART"
+          : "CLICK CHEST / ARMS / BOOTS OR DRAG TO ORBIT"
+      );
     }
   };
 
   return (
     <>
-      <hemisphereLight args={["#FFF7EB", "#122234", 0.9]} />
-      <directionalLight position={[4.5, 8, 6]} intensity={2.4} color="#FFF5E6" />
-      <directionalLight position={[-5.5, 3, 4.5]} intensity={1.1} color="#D4ECFF" />
-      <directionalLight position={[0, 4.5, -6.5]} intensity={1.8} color={cfg.glow} />
-      <pointLight ref={actionLightRef} color={cfg.glow} position={[0, 0.9, 2.4]} intensity={1.6} distance={16} />
+      <hemisphereLight args={["#FFF8EE", "#14263A", 0.95]} />
+      <directionalLight position={[4.5, 8, 6]} intensity={2.4} color="#FFF6E8" />
+      <directionalLight position={[-5.5, 3, 4.5]} intensity={1.15} color="#D8EEFF" />
+      <directionalLight position={[0, 4.5, -6.5]} intensity={1.85} color={cfg.glow} />
+      <pointLight ref={cursorLightRef} position={[0, 1.2, 3.8]} intensity={1.4} distance={10} color="#E8FAFF" />
+      <pointLight ref={actionLightRef} color={cfg.glow} position={[0, 0.85, 2.3]} intensity={1.6} distance={18} />
 
       <Environment resolution={256} frames={1}>
-        <Lightformer form="rect" intensity={3.2} color="#FFFBF0" scale={[18, 6, 1]} position={[0, 10, 2]} rotation={[Math.PI / 2, 0, 0]} />
-        <Lightformer form="rect" intensity={2.6} color="#FFE9C2" scale={[5, 18, 1]} position={[-10, 3, 5]} rotation={[0, Math.PI / 2.2, 0]} />
-        <Lightformer form="rect" intensity={2.4} color="#7AEBFF" scale={[5, 18, 1]} position={[10, 2, 4]} rotation={[0, -Math.PI / 2.2, 0]} />
-        <Lightformer form="rect" intensity={2.2} color="#00D8FF" scale={[16, 10, 1]} position={[0, 4, -10]} />
+        <Lightformer form="rect" intensity={3.0} color="#FFFBF2" scale={[18, 6, 1]} position={[0, 10, 2]} rotation={[Math.PI / 2, 0, 0]} />
+        <Lightformer form="rect" intensity={2.4} color="#FFE9C2" scale={[5, 18, 1]} position={[-10, 3, 5]} rotation={[0, Math.PI / 2.2, 0]} />
+        <Lightformer form="rect" intensity={2.2} color="#7AEBFF" scale={[5, 18, 1]} position={[10, 2, 4]} rotation={[0, -Math.PI / 2.2, 0]} />
+        <Lightformer form="rect" intensity={2.0} color="#00D8FF" scale={[16, 10, 1]} position={[0, 4, -10]} />
       </Environment>
 
-      {/* Stark Hall of Armor Pedestal */}
+      {/* Stark Hall of Armor Pedestal (top at y = -1.57) */}
       <group position={[0, -1.8, 0]}>
         <mesh>
           <cylinderGeometry args={[2.1, 2.4, 0.22, 48]} />
@@ -523,78 +730,163 @@ function SuitStage({
           <ringGeometry args={[2.4, 2.48, 72]} />
           <meshBasicMaterial color={cfg.glow} transparent opacity={0.35} side={THREE.DoubleSide} />
         </mesh>
+        {/* Glowing Thruster Ground-Wash Ring during Hover Flight */}
+        <mesh ref={pedestalWashRef} visible={false} position={[0, 0.24, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.35, 1.48, 48]} />
+          <primitive object={vfxMats.shock} attach="material" />
+        </mesh>
       </group>
 
-      <ContactShadows position={[0, -1.56, 0]} opacity={0.65} scale={6} blur={2.2} far={3.5} />
+      <ContactShadows position={[0, -1.56, 0]} opacity={0.62} scale={6} blur={2.2} far={3.5} />
 
       {/* Holographic Assembly Scan Ring */}
-      <mesh ref={scanRingRef} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1.45, 0.025, 10, 64]} />
-        <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
+      <mesh ref={scanRingRef} visible={false} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[1.48, 0.028, 10, 64]} />
+        <primitive object={vfxMats.scan} attach="material" />
       </mesh>
 
-      {/* Main Loaded Movie Suit + Combat Energy FX */}
+      {/* Main Loaded Movie Suit + Cinematic Combat & Flight FX */}
       <group ref={stageRootRef}>
         {loadedData && (
           <primitive
             object={loadedData.rootObj}
             onPointerDown={handlePointerDown}
-            onPointerOver={handlePointerOver}
+            onClick={handleClick}
+            onPointerMove={handlePointerMoveOnSuit}
             onPointerOut={handlePointerOut}
           />
         )}
 
-        {/* Chest Unibeam + Shockwave Ring */}
-        <mesh ref={unibeamRef} position={[0, 0.85, 5.1]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.1, 0.4, 9.5, 24]} />
-          <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
-        </mesh>
-        <mesh ref={shockRingRef} position={[0, 0.85, 0.48]}>
-          <torusGeometry args={[0.3, 0.035, 12, 36]} />
-          <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
+        {/* Subtle Glowing Reactor + Eyes Overlay for Baked FBX Suit (Mark L) */}
+        {loadedData && loadedData.isFbxMatte && (
+          <group>
+            <mesh position={[0, 0.88, 0.34]} rotation={[Math.PI / 2, 0, Math.PI]}>
+              <cylinderGeometry args={[0.12, 0.12, 0.03, 3]} />
+              <primitive object={vfxMats.whiteCore} attach="material" />
+            </mesh>
+            <mesh position={[-0.085, 1.56, 0.27]}>
+              <boxGeometry args={[0.085, 0.024, 0.02]} />
+              <primitive object={vfxMats.whiteCore} attach="material" />
+            </mesh>
+            <mesh position={[0.085, 1.56, 0.27]}>
+              <boxGeometry args={[0.085, 0.024, 0.02]} />
+              <primitive object={vfxMats.whiteCore} attach="material" />
+            </mesh>
+          </group>
+        )}
+
+        {/* Helmet Visor Scan Reticle */}
+        <mesh ref={visorScanRef} visible={false} position={[0, 1.55, 0.32]}>
+          <torusGeometry args={[0.32, 0.016, 10, 32]} />
+          <primitive object={vfxMats.shock} attach="material" />
         </mesh>
 
-        {/* Palm Repulsor Beams */}
-        <mesh ref={repulsorLRef} position={[-0.68, 0.68, 5.0]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.045, 0.14, 9.0, 18]} />
-          <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
-        </mesh>
-        <mesh ref={repulsorRRef} position={[0.68, 0.68, 5.0]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.045, 0.14, 9.0, 18]} />
-          <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
-        </mesh>
+        {/* 1. PALM REPULSORS FX */}
+        <group ref={repulsorFxRef} visible={false}>
+          <group position={[-0.76, 0.06, 0.28]}>
+            <mesh ref={palmOrbLRef}>
+              <sphereGeometry args={[0.16, 20, 20]} />
+              <primitive object={vfxMats.whiteCore} attach="material" />
+            </mesh>
+            <group ref={palmBeamLRef} rotation={[Math.PI / 2 - 0.16, -0.18, 0]} position={[0, 0, 0]}>
+              <mesh position={[0, 4.2, 0]}>
+                <cylinderGeometry args={[0.055, 0.11, 8.4, 18]} />
+                <primitive object={vfxMats.whiteCore} attach="material" />
+              </mesh>
+              <mesh position={[0, 4.2, 0]}>
+                <cylinderGeometry args={[0.13, 0.28, 8.4, 18]} />
+                <primitive object={vfxMats.cyanSheath} attach="material" />
+              </mesh>
+            </group>
+          </group>
 
-        {/* Flight Boot & Palm Afterburners */}
-        <mesh ref={thrustLRef} position={[-0.32, -2.25, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.18, 1.45, 18]} />
-          <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
-        </mesh>
-        <mesh ref={thrustRRef} position={[0.32, -2.25, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.18, 1.45, 18]} />
-          <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
-        </mesh>
-        <mesh ref={palmThrustLRef} position={[-0.86, -0.35, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.11, 0.95, 16]} />
-          <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
-        </mesh>
-        <mesh ref={palmThrustRRef} position={[0.86, -0.35, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.11, 0.95, 16]} />
-          <meshBasicMaterial color={cfg.glow} transparent opacity={0} toneMapped={false} />
-        </mesh>
+          <group position={[0.76, 0.06, 0.28]}>
+            <mesh ref={palmOrbRRef}>
+              <sphereGeometry args={[0.16, 20, 20]} />
+              <primitive object={vfxMats.whiteCore} attach="material" />
+            </mesh>
+            <group ref={palmBeamRRef} rotation={[Math.PI / 2 - 0.16, 0.18, 0]} position={[0, 0, 0]}>
+              <mesh position={[0, 4.2, 0]}>
+                <cylinderGeometry args={[0.055, 0.11, 8.4, 18]} />
+                <primitive object={vfxMats.whiteCore} attach="material" />
+              </mesh>
+              <mesh position={[0, 4.2, 0]}>
+                <cylinderGeometry args={[0.13, 0.28, 8.4, 18]} />
+                <primitive object={vfxMats.cyanSheath} attach="material" />
+              </mesh>
+            </group>
+          </group>
+        </group>
+
+        {/* 2. CHEST UNIBEAM CANNON FX */}
+        <group ref={unibeamFxRef} visible={false} position={[0, 0.88, 0.36]}>
+          <mesh ref={chestOrbRef}>
+            <sphereGeometry args={[0.2, 24, 24]} />
+            <primitive object={vfxMats.whiteCore} attach="material" />
+          </mesh>
+          <mesh ref={chestReticleRef} position={[0, 0, 0.06]}>
+            <torusGeometry args={[0.36, 0.018, 10, 6]} />
+            <primitive object={vfxMats.shock} attach="material" />
+          </mesh>
+          <group ref={unibeamCoreRef} rotation={[Math.PI / 2, 0, 0]}>
+            <mesh position={[0, 4.8, 0]}>
+              <cylinderGeometry args={[0.13, 0.26, 9.6, 24]} />
+              <primitive object={vfxMats.whiteCore} attach="material" />
+            </mesh>
+            <mesh position={[0, 4.8, 0]}>
+              <cylinderGeometry args={[0.28, 0.62, 9.6, 24]} />
+              <primitive object={vfxMats.cyanSheath} attach="material" />
+            </mesh>
+          </group>
+          <mesh ref={shockRing1Ref} position={[0, 0, 0.5]}>
+            <torusGeometry args={[0.34, 0.035, 12, 36]} />
+            <primitive object={vfxMats.shock} attach="material" />
+          </mesh>
+          <mesh ref={shockRing2Ref} position={[0, 0, 0.5]}>
+            <torusGeometry args={[0.28, 0.028, 12, 36]} />
+            <primitive object={vfxMats.shock} attach="material" />
+          </mesh>
+        </group>
+
+        {/* 3. FLIGHT AFTERBURNER THRUSTERS (Boots + Palm Stabilizers) */}
+        <group ref={thrustersFxRef} visible={false}>
+          {[-0.36, 0.36].map((xPos, idx) => (
+            <group key={idx} position={[xPos, -1.58, 0.04]}>
+              <mesh position={[0, -0.58, 0]} rotation={[Math.PI, 0, 0]}>
+                <coneGeometry args={[0.11, 1.15, 18]} />
+                <primitive object={vfxMats.flameInner} attach="material" />
+              </mesh>
+              <mesh position={[0, -0.78, 0]} rotation={[Math.PI, 0, 0]}>
+                <coneGeometry args={[0.24, 1.55, 18]} />
+                <primitive object={vfxMats.flameOuter} attach="material" />
+              </mesh>
+            </group>
+          ))}
+          {[-0.78, 0.78].map((xPos, idx) => (
+            <group key={idx} position={[xPos, -0.02, 0.14]}>
+              <mesh position={[0, -0.38, 0]} rotation={[Math.PI, 0, 0]}>
+                <coneGeometry args={[0.06, 0.75, 16]} />
+                <primitive object={vfxMats.flameInner} attach="material" />
+              </mesh>
+              <mesh position={[0, -0.5, 0]} rotation={[Math.PI, 0, 0]}>
+                <coneGeometry args={[0.14, 1.0, 16]} />
+                <primitive object={vfxMats.flameOuter} attach="material" />
+              </mesh>
+            </group>
+          ))}
+          <Sparkles count={45} position={[0, -2.0, 0]} scale={[1.6, 1.4, 1.6]} size={3} speed={2.5} color={cfg.glow} />
+        </group>
       </group>
 
-      {/* Cyan Hologram Tether Lines for Pulled-Off Parts */}
-      {tetherPoints.map(([a, b], idx) => (
-        <line key={idx}>
-          <bufferGeometry attach="geometry" setFromPoints={[a, b]} />
-          <lineBasicMaterial color={cfg.glow} transparent opacity={0.7} />
-        </line>
+      {/* Cyan Hologram Tether Lines */}
+      {tethers.map((t, i) => (
+        <HologramTether key={i} start={t.start} end={t.end} color={cfg.glow} />
       ))}
 
-      <OrbitControls ref={controlsRef} target={[0, 0.2, 0]} enableDamping dampingFactor={0.06} minDistance={2.2} maxDistance={11.5} />
+      <OrbitControls ref={controlsRef} target={[0, 0.25, 0]} enableDamping dampingFactor={0.06} minDistance={2.2} maxDistance={11.5} />
 
       <EffectComposer>
-        <Bloom mipmapBlur luminanceThreshold={1.08} intensity={0.75} />
+        <Bloom mipmapBlur luminanceThreshold={1.05} intensity={0.85} />
       </EffectComposer>
     </>
   );
@@ -602,7 +894,7 @@ function SuitStage({
 
 export default function SuitScene(props) {
   return (
-    <Canvas camera={{ position: [0.35, 0.95, 6.2], fov: 36 }} dpr={[1, 2]} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
+    <Canvas camera={{ position: [0.35, 0.9, 6.2], fov: 36 }} dpr={[1, 2]} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
       <SuitStage {...props} />
     </Canvas>
   );

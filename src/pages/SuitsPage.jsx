@@ -16,22 +16,24 @@ import {
   unlockAudio
 } from "../utils/sfx";
 
+const SUIT_ORDER = ["mk7", "mk50", "mk42", "mks"];
+
 export default function SuitsPage() {
   usePageMeta(
     "Hall of Armor 3D Suit Simulator | Stark Arc Lab",
-    "Interactive 3D Hall of Armor featuring real Mark VII, Mark L, and Mark XLII 3D Iron Man models with cursor manipulation, holographic disassembly, repulsors, unibeam, and flight thrusters.",
+    "Interactive 3D Hall of Armor featuring Mark VII, Mark L, Mark XLII, and MK-S Nighthawk 3D armors with clickable combat hotspots, holographic dissection, repulsors, unibeam, and flight thrusters.",
     "/suits"
   );
 
   const [manifest, setManifest] = useState(null);
   const [suitKey, setSuitKey] = useState("mk7");
   const [customFile, setCustomFile] = useState(null);
-  const [interactionMode, setInteractionMode] = useState("pose");
+  const [interactionMode, setInteractionMode] = useState("interact");
   const [explodePercent, setExplodePercent] = useState(0);
   const [wireframe, setWireframe] = useState(false);
   const [hoverMode, setHoverMode] = useState(false);
   const [audioOn, setAudioOn] = useState(isAudioEnabled());
-  const [cursorLabel, setCursorLabel] = useState("CURSOR: GRAB & MOVE SUIT IN 3D");
+  const [cursorLabel, setCursorLabel] = useState("CLICK CHEST / ARMS / BOOTS OR DRAG TO ORBIT");
   const [loadStatus, setLoadStatus] = useState({ loading: true, progress: 5, error: null });
 
   const [repulsorTrigger, setRepulsorTrigger] = useState(0);
@@ -44,11 +46,7 @@ export default function SuitsPage() {
   useEffect(() => {
     fetch("/models/manifest.json")
       .then((r) => r.json())
-      .then((data) => {
-        setManifest(data);
-        const firstAvailable = ["mk7", "mk50", "mk42"].find((k) => data[k] && data[k].available);
-        if (firstAvailable) setSuitKey(firstAvailable);
-      })
+      .then((data) => setManifest(data))
       .catch(() => setLoadStatus({ loading: false, progress: 0, error: "Could not read models manifest." }));
     return () => setThrusters(false);
   }, []);
@@ -102,12 +100,18 @@ export default function SuitsPage() {
     setCursorLabel("ALL ARMOR MODULES LOCKED TO CHASSIS");
   };
 
+  const handleHotspotFire = (zone) => {
+    if (zone === "chest") triggerUnibeam();
+    else if (zone === "arms") triggerRepulsors();
+    else if (zone === "boots") toggleFlight();
+  };
+
   const handleCustomUpload = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     const ext = file.name.split(".").pop().toLowerCase();
     const url = URL.createObjectURL(file);
-    setCustomFile({ url, format: ext, name: file.name });
+    setCustomFile({ url, format: ext, name: file.name, tintMode: ext === "fbx" ? "fbx_matte" : "none" });
     setExplodePercent(0);
     playAssembly();
     setAudioOn(isAudioEnabled());
@@ -124,6 +128,7 @@ export default function SuitsPage() {
       else if (k === "1") selectSuit("mk7");
       else if (k === "2") selectSuit("mk50");
       else if (k === "3") selectSuit("mk42");
+      else if (k === "4") selectSuit("mks");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -137,13 +142,13 @@ export default function SuitsPage() {
         <aside className="hud-panel">
           <div className="panel-heading">
             <span>HALL OF ARMOR</span>
-            <span className="status-tag">MOVIE 3D</span>
+            <span className="status-tag">4 SUITS</span>
           </div>
           <div className="selector-list">
-            {["mk7", "mk50", "mk42"].map((k, idx) => {
+            {SUIT_ORDER.map((k, idx) => {
               const item = SUIT_META[k];
               const mEntry = manifest && manifest[k];
-              const fmtTag = mEntry && mEntry.available ? mEntry.format.toUpperCase() : "WAIT";
+              const fmtTag = mEntry && mEntry.available ? mEntry.format.toUpperCase() : "3D";
               return (
                 <button
                   key={k}
@@ -210,6 +215,7 @@ export default function SuitsPage() {
             resetTrigger={resetTrigger}
             onLoadStatus={setLoadStatus}
             onCursorLabel={setCursorLabel}
+            onHotspotFire={handleHotspotFire}
             onServoTick={() => {
               if (!isAudioEnabled()) {
                 unlockAudio();
@@ -220,37 +226,37 @@ export default function SuitsPage() {
           />
 
           <div className="canvas-hud-bottom">
-            <div className="canvas-hint">DRAG SUIT PARTS WITH CURSOR | DRAG EMPTY SPACE TO ORBIT 360 DEG</div>
-            <div className="canvas-hint">KEYS: [R] REPULSORS | [U] UNIBEAM | [T] FLIGHT | [A] HOLO SCAN | [1-3] SUITS</div>
+            <div className="canvas-hint">CLICK CHEST / ARMS / BOOTS / HELMET | DRAG TO ORBIT 360 DEG</div>
+            <div className="canvas-hint">KEYS: [R] REPULSORS | [U] UNIBEAM | [T] FLIGHT | [A] HOLO SCAN | [1-4] SUITS</div>
           </div>
         </div>
 
         <aside className="hud-panel">
           <div className="panel-heading">
-            <span>CURSOR MANIPULATION</span>
+            <span>HOLOGRAM CONTROLS</span>
             <span className="status-tag">DIRECT 3D</span>
           </div>
 
           <div className="btn-grid">
             <button
               type="button"
-              className={"hud-btn" + (interactionMode === "pose" ? " active" : "")}
-              onClick={() => { setInteractionMode("pose"); setCursorLabel("MODE: DRAG TO POSE & TILT"); }}
+              className={"hud-btn" + (interactionMode === "interact" ? " active" : "")}
+              onClick={() => { setInteractionMode("interact"); setCursorLabel("CLICK CHEST / ARMS / BOOTS OR DRAG TO ORBIT"); }}
             >
-              POSE / TILT
+              INTERACT / ORBIT
             </button>
             <button
               type="button"
               className={"hud-btn" + (interactionMode === "pull" ? " active" : "")}
-              onClick={() => { setInteractionMode("pull"); setCursorLabel("MODE: DRAG ANY ARMOR PART OFF"); }}
+              onClick={() => { setInteractionMode("pull"); setCursorLabel("DRAG LAYERS: SLIDE ARMOR SHELLS APART"); }}
             >
-              DRAG PARTS
+              DRAG LAYERS
             </button>
           </div>
 
           <div className="control-group">
             <label htmlFor="suitExplode" className="control-label">
-              <span>HOLO EXPLODE PARTS</span>
+              <span>HOLO DISSECTION</span>
               <strong>{explodePercent}%</strong>
             </label>
             <input
@@ -265,7 +271,7 @@ export default function SuitsPage() {
           </div>
 
           <button type="button" className="hud-btn hud-btn-amber" onClick={handleResetPose}>
-            RESET POSE / SNAP PARTS
+            RESET VIEW / LOCK LAYERS
           </button>
 
           <div className="panel-heading">
@@ -297,7 +303,7 @@ export default function SuitsPage() {
             </button>
           </div>
 
-          <input ref={fileInputRef} type="file" accept=".glb,.gltf,.fbx,.obj" hidden onChange={handleCustomUpload} />
+          <input ref={fileInputRef} type="file" accept=".glb,.gltf,.fbx,.obj,.dae" hidden onChange={handleCustomUpload} />
           <button type="button" className="hud-btn" onClick={() => fileInputRef.current && fileInputRef.current.click()}>
             LOAD EXTRA .GLB / .FBX
           </button>
