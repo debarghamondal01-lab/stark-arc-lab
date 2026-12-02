@@ -17,29 +17,31 @@ import {
 } from "../utils/sfx";
 
 const SUIT_ORDER = ["mk7", "mk50", "mk42", "mks"];
+const REPULSOR_MODES = ["right", "left", "both"];
 
 export default function SuitsPage() {
   usePageMeta(
     "Hall of Armor 3D Suit Simulator | Stark Arc Lab",
-    "Interactive 3D Hall of Armor featuring Mark VII, Mark L, Mark XLII, and MK-S Nighthawk 3D armors with clickable combat hotspots, holographic dissection, repulsors, unibeam, and flight thrusters.",
+    "Interactive 3D Hall of Armor featuring articulated 11-part Mark VII, Mark L Nanotech, Mark XLII, and MK-S Nighthawk movie armors with arm-raising palm repulsors, chest unibeam, flight hover, and flying plate assembly.",
     "/suits"
   );
 
   const [manifest, setManifest] = useState(null);
   const [suitKey, setSuitKey] = useState("mk7");
   const [customFile, setCustomFile] = useState(null);
-  const [interactionMode, setInteractionMode] = useState("interact");
+  const [interactionMode, setInteractionMode] = useState("pose");
   const [explodePercent, setExplodePercent] = useState(0);
   const [wireframe, setWireframe] = useState(false);
   const [hoverMode, setHoverMode] = useState(false);
   const [audioOn, setAudioOn] = useState(isAudioEnabled());
-  const [cursorLabel, setCursorLabel] = useState("CLICK CHEST / ARMS / BOOTS OR DRAG TO ORBIT");
+  const [cursorLabel, setCursorLabel] = useState("POSE JOINTS: DRAG LIMBS OR CLICK CHEST / ARMS");
   const [loadStatus, setLoadStatus] = useState({ loading: true, progress: 5, error: null });
 
-  const [repulsorTrigger, setRepulsorTrigger] = useState(0);
+  const [repulsorRequest, setRepulsorRequest] = useState({ count: 0, mode: "right" });
   const [unibeamTrigger, setUnibeamTrigger] = useState(0);
   const [assemblyTrigger, setAssemblyTrigger] = useState(0);
-  const [resetTrigger, setResetTrigger] = useState(0);
+
+  const repCycleRef = useRef(0);
   const welcomedRef = useRef(false);
   const fileInputRef = useRef();
 
@@ -64,11 +66,15 @@ export default function SuitsPage() {
     trackEvent("suit_selected", { suit: key });
   };
 
-  const triggerRepulsors = () => {
-    setRepulsorTrigger((n) => n + 1);
+  const triggerRepulsors = (forcedMode) => {
+    const mode = forcedMode || REPULSOR_MODES[repCycleRef.current % REPULSOR_MODES.length];
+    if (!forcedMode) repCycleRef.current += 1;
+    setRepulsorRequest((prev) => ({ count: prev.count + 1, mode }));
     playRepulsor();
     setAudioOn(isAudioEnabled());
-    trackEvent("suit_action", { action: "repulsors", suit: suitKey });
+    const tag = mode === "both" ? "DUAL PALMS" : mode === "right" ? "RIGHT PALM" : "LEFT PALM";
+    setCursorLabel("FIRING REPULSOR // " + tag);
+    trackEvent("suit_action", { action: "repulsors_" + mode, suit: suitKey });
   };
 
   const triggerUnibeam = () => {
@@ -76,6 +82,7 @@ export default function SuitsPage() {
     playUnibeam();
     playVoiceClip("jarvis-unibeam");
     setAudioOn(isAudioEnabled());
+    setCursorLabel("FIRING CHEST UNIBEAM CANNON");
     trackEvent("suit_action", { action: "unibeam", suit: suitKey });
   };
 
@@ -86,23 +93,18 @@ export default function SuitsPage() {
     setAudioOn(isAudioEnabled());
   };
 
-  const triggerHoloScan = () => {
+  const triggerFlyingAssembly = () => {
+    setExplodePercent(0);
     setAssemblyTrigger((n) => n + 1);
     playAssembly();
     setAudioOn(isAudioEnabled());
-  };
-
-  const handleResetPose = () => {
-    setExplodePercent(0);
-    setResetTrigger((n) => n + 1);
-    playAssembly();
-    setAudioOn(isAudioEnabled());
-    setCursorLabel("ALL ARMOR MODULES LOCKED TO CHASSIS");
+    setCursorLabel("DEPLOYING FLYING PLATE ASSEMBLY...");
   };
 
   const handleHotspotFire = (zone) => {
     if (zone === "chest") triggerUnibeam();
-    else if (zone === "arms") triggerRepulsors();
+    else if (zone === "rightArm") triggerRepulsors("right");
+    else if (zone === "leftArm") triggerRepulsors("left");
     else if (zone === "boots") toggleFlight();
   };
 
@@ -124,7 +126,7 @@ export default function SuitsPage() {
       if (k === "r") triggerRepulsors();
       else if (k === "u") triggerUnibeam();
       else if (k === "t") toggleFlight();
-      else if (k === "a") triggerHoloScan();
+      else if (k === "a") triggerFlyingAssembly();
       else if (k === "1") selectSuit("mk7");
       else if (k === "2") selectSuit("mk50");
       else if (k === "3") selectSuit("mk42");
@@ -168,7 +170,7 @@ export default function SuitsPage() {
 
           <div className="panel-heading">
             <span>ARMOR DOSSIER</span>
-            <span className="status-tag">SPEC</span>
+            <span className="status-tag">11 PARTS</span>
           </div>
           <ul className="spec-list">
             <li><span>CLASS</span><strong>{activeMeta.classLabel}</strong></li>
@@ -188,7 +190,7 @@ export default function SuitsPage() {
 
           {loadStatus.loading && (
             <div className="model-loader-bar">
-              <div>LOADING 3D MOVIE ARMOR... {loadStatus.progress}%</div>
+              <div>SLICING &amp; RIGGING 11 ARMOR PLATES... {loadStatus.progress}%</div>
               <div className="loader-track">
                 <div className="loader-fill" style={{ width: loadStatus.progress + "%" }} />
               </div>
@@ -209,10 +211,9 @@ export default function SuitsPage() {
             explodePercent={explodePercent}
             wireframe={wireframe}
             hoverMode={hoverMode}
-            repulsorTrigger={repulsorTrigger}
+            repulsorRequest={repulsorRequest}
             unibeamTrigger={unibeamTrigger}
             assemblyTrigger={assemblyTrigger}
-            resetTrigger={resetTrigger}
             onLoadStatus={setLoadStatus}
             onCursorLabel={setCursorLabel}
             onHotspotFire={handleHotspotFire}
@@ -226,37 +227,37 @@ export default function SuitsPage() {
           />
 
           <div className="canvas-hud-bottom">
-            <div className="canvas-hint">CLICK CHEST / ARMS / BOOTS / HELMET | DRAG TO ORBIT 360 DEG</div>
-            <div className="canvas-hint">KEYS: [R] REPULSORS | [U] UNIBEAM | [T] FLIGHT | [A] HOLO SCAN | [1-4] SUITS</div>
+            <div className="canvas-hint">DRAG ANY LIMB TO POSE | CLICK ARM OR CHEST TO FIRE | DRAG SPACE TO ORBIT</div>
+            <div className="canvas-hint">KEYS: [R] RAISE ARM &amp; FIRE | [U] UNIBEAM | [T] FLIGHT | [A] FLY-IN ASSEMBLY</div>
           </div>
         </div>
 
         <aside className="hud-panel">
           <div className="panel-heading">
-            <span>HOLOGRAM CONTROLS</span>
-            <span className="status-tag">DIRECT 3D</span>
+            <span>ARMOR MANIPULATION</span>
+            <span className="status-tag">11 JOINTS</span>
           </div>
 
           <div className="btn-grid">
             <button
               type="button"
-              className={"hud-btn" + (interactionMode === "interact" ? " active" : "")}
-              onClick={() => { setInteractionMode("interact"); setCursorLabel("CLICK CHEST / ARMS / BOOTS OR DRAG TO ORBIT"); }}
+              className={"hud-btn" + (interactionMode === "pose" ? " active" : "")}
+              onClick={() => { setInteractionMode("pose"); setCursorLabel("POSE JOINTS: DRAG LIMBS OR CLICK CHEST / ARMS"); }}
             >
-              INTERACT / ORBIT
+              POSE JOINTS
             </button>
             <button
               type="button"
               className={"hud-btn" + (interactionMode === "pull" ? " active" : "")}
-              onClick={() => { setInteractionMode("pull"); setCursorLabel("DRAG LAYERS: SLIDE ARMOR SHELLS APART"); }}
+              onClick={() => { setInteractionMode("pull"); setCursorLabel("DRAG PARTS: PULL ANY ARMOR SECTION OFF"); }}
             >
-              DRAG LAYERS
+              DRAG PARTS
             </button>
           </div>
 
           <div className="control-group">
             <label htmlFor="suitExplode" className="control-label">
-              <span>HOLO DISSECTION</span>
+              <span>HOLO DISSECTION (SPLIT)</span>
               <strong>{explodePercent}%</strong>
             </label>
             <input
@@ -270,8 +271,8 @@ export default function SuitsPage() {
             />
           </div>
 
-          <button type="button" className="hud-btn hud-btn-amber" onClick={handleResetPose}>
-            RESET VIEW / LOCK LAYERS
+          <button type="button" className="hud-btn hud-btn-amber" onClick={triggerFlyingAssembly}>
+            [A] RESET VIEW &amp; FLY-IN ASSEMBLE
           </button>
 
           <div className="panel-heading">
@@ -279,10 +280,15 @@ export default function SuitsPage() {
             <span className="status-tag">GAME HUD</span>
           </div>
           <div className="btn-stack">
-            <button type="button" className="hud-btn hud-btn-primary" onClick={triggerRepulsors}>[R] FIRE PALM REPULSORS</button>
-            <button type="button" className="hud-btn hud-btn-crimson" onClick={triggerUnibeam}>[U] FIRE CHEST UNIBEAM</button>
-            <button type="button" className={"hud-btn hud-btn-amber" + (hoverMode ? " active" : "")} onClick={toggleFlight}>[T] FLIGHT THRUSTERS</button>
-            <button type="button" className="hud-btn" onClick={triggerHoloScan}>[A] HOLO ASSEMBLY SCAN</button>
+            <button type="button" className="hud-btn hud-btn-primary" onClick={() => triggerRepulsors()}>
+              [R] RAISE ARM &amp; FIRE REPULSOR
+            </button>
+            <button type="button" className="hud-btn hud-btn-crimson" onClick={triggerUnibeam}>
+              [U] CHEST UNIBEAM CANNON
+            </button>
+            <button type="button" className={"hud-btn hud-btn-amber" + (hoverMode ? " active" : "")} onClick={toggleFlight}>
+              [T] FLIGHT THRUSTERS
+            </button>
           </div>
 
           <div className="btn-grid">

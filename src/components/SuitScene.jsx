@@ -8,11 +8,12 @@ import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
+import { buildArticulatedArmor } from "../utils/armorSlicer";
 
 export const SUIT_META = {
   mk7: {
     name: "MARK VII",
-    sub: "Heavy Tactical Movie Armor (142k Tris)",
+    sub: "Heavy Tactical Movie Armor (11 Articulated Parts)",
     classLabel: "Heavy Tactical Deployment",
     alloy: "Reinforced Crimson & Titanium-Gold",
     core: "High-Output Circular Arc Core",
@@ -20,7 +21,7 @@ export const SUIT_META = {
   },
   mk50: {
     name: "MARK L",
-    sub: "Nanotech Bleeding Edge Movie Armor",
+    sub: "Nanotech Bleeding Edge (11 Articulated Parts)",
     classLabel: "Nanotech Bleeding Edge",
     alloy: "Micro-Nano Composite Weave",
     core: "Triangular Nano Aperture",
@@ -28,7 +29,7 @@ export const SUIT_META = {
   },
   mk42: {
     name: "MARK XLII",
-    sub: "Champagne Gold-Titanium Movie Armor",
+    sub: "Champagne Gold-Titanium (11 Articulated Parts)",
     classLabel: "Autonomous Prehensile Suit",
     alloy: "Champagne Gold & Crimson Alloy",
     core: "Modular Chest Emitter",
@@ -36,7 +37,7 @@ export const SUIT_META = {
   },
   mks: {
     name: "MK-S NIGHTHAWK",
-    sub: "Stealth Obsidian Recon Movie Armor",
+    sub: "Stealth Obsidian Recon (11 Articulated Parts)",
     classLabel: "Stealth Tactical Recon",
     alloy: "Matte Carbon-Obsidian Titanium",
     core: "Low-Signature Cryo Core",
@@ -44,191 +45,84 @@ export const SUIT_META = {
   }
 };
 
-// Recolors a GLB diffuse texture on an offscreen canvas (Red <-> Champagne Gold or Stealth Carbon)
-function createRecoloredTexture(sourceTex, mode) {
-  if (!sourceTex || !sourceTex.image || (mode !== "gold42" && mode !== "stealth")) return sourceTex;
-  try {
-    const img = sourceTex.image;
-    const w = img.width || img.naturalWidth;
-    const h = img.height || img.naturalHeight;
-    if (!w || !h) return sourceTex;
-
-    const scale = Math.min(1, 1024 / Math.max(w, h));
-    const cw = Math.max(1, Math.round(w * scale));
-    const ch = Math.max(1, Math.round(h * scale));
-
-    const canvas = document.createElement("canvas");
-    canvas.width = cw;
-    canvas.height = ch;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(img, 0, 0, cw, ch);
-
-    const imgData = ctx.getImageData(0, 0, cw, ch);
-    const d = imgData.data;
-
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i];
-      const g = d[i + 1];
-      const b = d[i + 2];
-
-      if (mode === "gold42") {
-        // Detect crimson red armor -> shift to warm champagne gold
-        if (r > 70 && r > g * 1.45 && r > b * 1.45) {
-          d[i] = Math.min(255, Math.round(r * 1.15 + 38));
-          d[i + 1] = Math.min(255, Math.round(r * 0.96 + 22));
-          d[i + 2] = Math.min(255, Math.round(r * 0.52 + 8));
-        }
-        // Detect bright gold plates -> shift to hotrod crimson accent
-        else if (r > 120 && g > 85 && b < g * 0.72 && r > b * 1.55) {
-          d[i] = Math.min(255, Math.round(r * 0.85));
-          d[i + 1] = Math.round(g * 0.16);
-          d[i + 2] = Math.round(b * 0.18);
-        }
-      } else if (mode === "stealth") {
-        // Keep bright cyan/white reactor & eye glow intact; convert armor plates to dark carbon-slate
-        const isCyanGlow = b > 140 && g > 130 && r < 140;
-        const isPureWhiteGlow = r > 225 && g > 225 && b > 225;
-        if (!isCyanGlow && !isPureWhiteGlow) {
-          const lum = r * 0.299 + g * 0.587 + b * 0.114;
-          d[i] = Math.round(lum * 0.17 + 10);
-          d[i + 1] = Math.round(lum * 0.22 + 14);
-          d[i + 2] = Math.round(lum * 0.29 + 19);
-        }
-      }
-    }
-
-    ctx.putImageData(imgData, 0, 0);
-    const nextTex = new THREE.CanvasTexture(canvas);
-    nextTex.flipY = sourceTex.flipY;
-    nextTex.wrapS = sourceTex.wrapS;
-    nextTex.wrapT = sourceTex.wrapT;
-    nextTex.colorSpace = THREE.SRGBColorSpace;
-    nextTex.needsUpdate = true;
-    return nextTex;
-  } catch {
-    return sourceTex;
-  }
-}
-
-function enhanceSuitHierarchy(rootObj, entry) {
-  const box = new THREE.Box3().setFromObject(rootObj);
-  const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
-  box.getSize(size);
-  box.getCenter(center);
-
-  const maxDim = Math.max(size.x, size.y, size.z) || 1;
-  const scale = 3.5 / maxDim;
-  rootObj.scale.setScalar(scale);
-  // Plant feet squarely on gantry upper platform (y = -1.57)
-  rootObj.position.set(-center.x * scale, -box.min.y * scale - 1.57, -center.z * scale);
-  rootObj.updateMatrixWorld(true);
-
-  const tintMode = entry.tintMode || "none";
-  const isFbxMatte = tintMode === "fbx_matte" || entry.format === "fbx";
-
-  let fallbackTexture = null;
-  if (entry.fallbackTexture) {
-    const tl = new THREE.TextureLoader();
-    fallbackTexture = tl.load(entry.fallbackTexture);
-    fallbackTexture.colorSpace = THREE.SRGBColorSpace;
-  }
-
-  const meshes = [];
-  rootObj.traverse((node) => {
-    if (node.isMesh) {
-      node.castShadow = true;
-      node.receiveShadow = true;
-
-      const mats = Array.isArray(node.material) ? node.material : [node.material];
-      const upgraded = mats.map((m) => {
-        if (isFbxMatte) {
-          const mapTex = (m && m.map) ? m.map : fallbackTexture;
-          if (mapTex) mapTex.colorSpace = THREE.SRGBColorSpace;
-          return new THREE.MeshStandardMaterial({
-            color: new THREE.Color(0xffffff),
-            map: mapTex,
-            metalness: 0.24,
-            roughness: 0.48,
-            envMapIntensity: 0.65
-          });
-        }
-
-        if (!m) {
-          return new THREE.MeshPhysicalMaterial({
-            color: 0xffffff,
-            map: fallbackTexture,
-            metalness: 0.72,
-            roughness: 0.26,
-            clearcoat: 0.85,
-            clearcoatRoughness: 0.14
-          });
-        }
-
-        const cloned = m.clone();
-        if (!cloned.map && fallbackTexture) {
-          cloned.map = fallbackTexture;
-          cloned.color = new THREE.Color(0xffffff);
-        }
-        if (cloned.map && (tintMode === "gold42" || tintMode === "stealth")) {
-          cloned.map = createRecoloredTexture(cloned.map, tintMode);
-          cloned.color = new THREE.Color(0xffffff);
-        }
-        if (tintMode === "stealth") {
-          if ("metalness" in cloned) cloned.metalness = 0.65;
-          if ("roughness" in cloned) cloned.roughness = 0.42;
-        } else {
-          if ("metalness" in cloned) cloned.metalness = Math.max(cloned.metalness ?? 0.5, 0.72);
-          if ("roughness" in cloned) cloned.roughness = Math.min(cloned.roughness ?? 0.45, 0.3);
-        }
-        if ("envMapIntensity" in cloned) cloned.envMapIntensity = 1.35;
-        cloned.needsUpdate = true;
-        return cloned;
-      });
-
-      node.material = Array.isArray(node.material) ? upgraded : upgraded[0];
-      meshes.push(node);
-    }
-  });
-
-  // Assign clean HORIZONTAL/DEPTH world dissection vectors (fixes upward ceiling launch!)
-  const layerPattern = [
-    new THREE.Vector3(-1.55, 0, 0.25),
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(1.55, 0, 0.25),
-    new THREE.Vector3(0, 0, -1.15),
-    new THREE.Vector3(-0.9, 0.25, -0.7),
-    new THREE.Vector3(0.9, 0.25, -0.7)
-  ];
-
-  meshes.forEach((m, idx) => {
-    const homeWorld = new THREE.Vector3();
-    m.getWorldPosition(homeWorld);
-    m.userData.homeLocal = m.position.clone();
-    m.userData.homeWorld = homeWorld;
-    m.userData.dissectWorldVec = layerPattern[idx % layerPattern.length].clone();
-    m.userData.manualWorldOffset = null;
-    m.userData.layerLabel = "ARMOR LAYER 0" + (idx + 1);
-  });
-
-  return { rootObj, meshes, isFbxMatte };
-}
-
 function HologramTether({ start, end, color }) {
   const lineObj = useMemo(() => {
     const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
-    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.75 });
+    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.78 });
     return new THREE.Line(geo, mat);
   }, [start, end, color]);
 
-  useEffect(() => {
-    return () => {
-      lineObj.geometry.dispose();
-      lineObj.material.dispose();
-    };
+  useEffect(() => () => {
+    lineObj.geometry.dispose();
+    lineObj.material.dispose();
   }, [lineObj]);
 
   return <primitive object={lineObj} />;
+}
+
+// Helper to build Palm Repulsor FX Group attached DIRECTLY to a forearm's exact palm coordinate
+function createPalmFxObject(vfxMats) {
+  const grp = new THREE.Group();
+  grp.visible = false;
+
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 20), vfxMats.whiteCore);
+  const halo = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.22, 24), vfxMats.amberSheath);
+  halo.rotation.x = Math.PI / 2;
+
+  const beamGroup = new THREE.Group();
+  beamGroup.visible = false;
+  // Extends along -Y in forearm local space (which aims straight +Z when arm raises -90 deg!)
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.11, 9.5, 18), vfxMats.whiteCore);
+  inner.position.y = -4.75;
+  const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.30, 9.5, 18), vfxMats.amberSheath);
+  outer.position.y = -4.75;
+  beamGroup.add(inner, outer);
+
+  grp.add(orb, halo, beamGroup);
+  grp.userData = { orb, halo, beamGroup };
+  return grp;
+}
+
+// Helper to build Chest Unibeam FX Group attached DIRECTLY to the chest's exact Arc Reactor coordinate
+function createChestFxObject(vfxMats) {
+  const grp = new THREE.Group();
+  grp.visible = false;
+
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 24, 24), vfxMats.whiteCore);
+  const reticle = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.018, 10, 6), vfxMats.cyanShock);
+  reticle.position.z = 0.04;
+
+  const beamGroup = new THREE.Group();
+  beamGroup.visible = false;
+  beamGroup.rotation.x = Math.PI / 2;
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.28, 10.0, 24), vfxMats.whiteCore);
+  core.position.y = 5.0;
+  const sheath = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.62, 10.0, 24), vfxMats.cyanSheath);
+  sheath.position.y = 5.0;
+  beamGroup.add(core, sheath);
+
+  const shock1 = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.035, 12, 36), vfxMats.cyanShock);
+  shock1.visible = false;
+  const shock2 = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.028, 12, 36), vfxMats.cyanShock);
+  shock2.visible = false;
+
+  grp.add(orb, reticle, beamGroup, shock1, shock2);
+  grp.userData = { orb, reticle, beamGroup, shock1, shock2 };
+  return grp;
+}
+
+// Helper to build Thruster Cone attached DIRECTLY to Boot Sole or Palm
+function createThrusterConeObject(vfxMats, scaleMult = 1.0) {
+  const grp = new THREE.Group();
+  grp.visible = false;
+  const inner = new THREE.Mesh(new THREE.ConeGeometry(0.095 * scaleMult, 1.05 * scaleMult, 18), vfxMats.flameInner);
+  inner.rotation.x = Math.PI;
+  inner.position.y = -0.52 * scaleMult;
+  const outer = new THREE.Mesh(new THREE.ConeGeometry(0.21 * scaleMult, 1.48 * scaleMult, 18), vfxMats.flameOuter);
+  outer.rotation.x = Math.PI;
+  outer.position.y = -0.74 * scaleMult;
+  grp.add(inner, outer);
+  return grp;
 }
 
 function SuitStage({
@@ -239,10 +133,9 @@ function SuitStage({
   explodePercent,
   wireframe,
   hoverMode,
-  repulsorTrigger,
+  repulsorRequest,
   unibeamTrigger,
   assemblyTrigger,
-  resetTrigger,
   onLoadStatus,
   onCursorLabel,
   onHotspotFire,
@@ -252,66 +145,51 @@ function SuitStage({
   const controlsRef = useRef();
   const stageRootRef = useRef();
   const scanRingRef = useRef();
-  const visorScanRef = useRef();
   const floorHaloRef = useRef();
   const pedestalWashRef = useRef();
   const actionLightRef = useRef();
   const cursorLightRef = useRef();
 
-  // Persistent VFX Groups (driven imperatively so React re-renders NEVER reset opacity to 0!)
-  const repulsorFxRef = useRef();
-  const palmOrbLRef = useRef();
-  const palmOrbRRef = useRef();
-  const palmBeamLRef = useRef();
-  const palmBeamRRef = useRef();
-
-  const unibeamFxRef = useRef();
-  const chestOrbRef = useRef();
-  const chestReticleRef = useRef();
-  const unibeamCoreRef = useRef();
-  const shockRing1Ref = useRef();
-  const shockRing2Ref = useRef();
-
-  const thrustersFxRef = useRef();
-
-  const [loadedData, setLoadedData] = useState(null);
+  const [rigData, setRigData] = useState(null);
   const [tethers, setTethers] = useState([]);
 
-  const repulsorTimer = useRef(0);
+  // Animation Timers & State
+  const repulsorState = useRef({ timer: 0, mode: "right" }); // "right" | "left" | "both"
   const unibeamTimer = useRef(0);
-  const assemblyTimer = useRef(10);
-  const visorScanTimer = useRef(0);
+  const assemblyTime = useRef(0);
+  const assembling = useRef(false);
   const smoothExplode = useRef(0);
   const pointerPos = useRef({ x: 0, y: 0 });
   const dragState = useRef(null);
   const dragPlane = useMemo(() => new THREE.Plane(), []);
   const dragHit = useMemo(() => new THREE.Vector3(), []);
+  const mountedFxRef = useRef(null);
 
   const cfg = SUIT_META[suitKey] || SUIT_META.mk7;
 
-  // Persistent glowing VFX materials (created once per suit glow color, never overwritten by JSX)
+  // Persistent HDR VFX Materials (never reset on React re-renders)
   const vfxMats = useMemo(() => {
     const cyan = new THREE.Color(cfg.glow);
     return {
-      whiteCore: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false }),
-      cyanSheath: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.65, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
-      shock: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.9, toneMapped: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }),
-      flameInner: new THREE.MeshBasicMaterial({ color: 0xEEFFFF, transparent: true, opacity: 0.92, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
-      flameOuter: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.58, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
+      whiteCore: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96, toneMapped: false, depthWrite: false }),
+      cyanSheath: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.68, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
+      amberSheath: new THREE.MeshBasicMaterial({ color: 0xFFB84D, transparent: true, opacity: 0.72, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
+      cyanShock: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.9, toneMapped: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }),
+      flameInner: new THREE.MeshBasicMaterial({ color: 0xFFF4D6, transparent: true, opacity: 0.94, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
+      flameOuter: new THREE.MeshBasicMaterial({ color: 0xFF9428, transparent: true, opacity: 0.62, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }),
       scan: new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false })
     };
   }, [cfg.glow]);
 
-  useEffect(() => {
-    return () => {
-      Object.values(vfxMats).forEach((m) => m.dispose());
-    };
+  useEffect(() => () => {
+    Object.values(vfxMats).forEach((m) => m.dispose());
   }, [vfxMats]);
 
-  // Load 3D Movie Model
+  // Load Movie 3D Model and Slice into 11 Articulated Realistic Armor Parts
   useEffect(() => {
     let cancelled = false;
-    setLoadedData(null);
+    let currentBuilt = null;
+    setRigData(null);
     setTethers([]);
 
     const entry = customFile ? customFile : manifest ? manifest[suitKey] : null;
@@ -325,15 +203,57 @@ function SuitStage({
     const onProgress = (ev) => {
       if (cancelled) return;
       if (ev && ev.total > 0) {
-        onLoadStatus({ loading: true, progress: Math.min(96, Math.round((ev.loaded / ev.total) * 100)), error: null });
+        onLoadStatus({ loading: true, progress: Math.min(92, Math.round((ev.loaded / ev.total) * 100)), error: null });
       }
     };
 
-    const onReady = (obj) => {
+    const onReady = (rawScene) => {
       if (cancelled) return;
-      const prepared = enhanceSuitHierarchy(obj, entry);
-      setLoadedData(prepared);
-      assemblyTimer.current = 0;
+      const built = buildArticulatedArmor(rawScene, entry);
+      currentBuilt = built;
+
+      // Mount Palm Repulsors, Chest Unibeam, and Boot/Palm Thrusters directly onto exact anatomical anchors!
+      const palmFxR = createPalmFxObject(vfxMats);
+      palmFxR.position.copy(built.anchors.palmR);
+      built.parts.forearmR.add(palmFxR);
+
+      const palmFxL = createPalmFxObject(vfxMats);
+      palmFxL.position.copy(built.anchors.palmL);
+      built.parts.forearmL.add(palmFxL);
+
+      const chestFx = createChestFxObject(vfxMats);
+      chestFx.position.copy(built.anchors.reactor);
+      built.parts.chest.add(chestFx);
+
+      const bootFlameR = createThrusterConeObject(vfxMats, 1.0);
+      bootFlameR.position.copy(built.anchors.soleR);
+      built.parts.bootR.add(bootFlameR);
+
+      const bootFlameL = createThrusterConeObject(vfxMats, 1.0);
+      bootFlameL.position.copy(built.anchors.soleL);
+      built.parts.bootL.add(bootFlameL);
+
+      const palmFlameR = createThrusterConeObject(vfxMats, 0.58);
+      palmFlameR.position.copy(built.anchors.palmR);
+      built.parts.forearmR.add(palmFlameR);
+
+      const palmFlameL = createThrusterConeObject(vfxMats, 0.58);
+      palmFlameL.position.copy(built.anchors.palmL);
+      built.parts.forearmL.add(palmFlameL);
+
+      // Subtle permanent glowing Arc Reactor plate for baked FBX (Mark L)
+      if (built.isFbxMatte) {
+        const triGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.025, 3), vfxMats.whiteCore);
+        triGlow.rotation.set(Math.PI / 2, 0, Math.PI);
+        triGlow.position.copy(built.anchors.reactor);
+        built.parts.chest.add(triGlow);
+      }
+
+      mountedFxRef.current = { palmFxR, palmFxL, chestFx, bootFlameR, bootFlameL, palmFlameR, palmFlameL };
+
+      setRigData(built);
+      assemblyTime.current = 0;
+      assembling.current = true;
       onLoadStatus({ loading: false, progress: 100, error: null });
     };
 
@@ -346,7 +266,7 @@ function SuitStage({
     if (fmt === "glb" || fmt === "gltf") {
       new GLTFLoader().load(entry.url, (gltf) => onReady(gltf.scene), onProgress, onError);
     } else if (fmt === "fbx") {
-      new FBXLoader().load(entry.url, (fbx) => onReady(fbx), onProgress, onError);
+      new FBXLoader().load(entry.url, onReady, onProgress, onError);
     } else if (fmt === "dae") {
       new ColladaLoader().load(entry.url, (dae) => onReady(dae.scene), onProgress, onError);
     } else if (fmt === "obj") {
@@ -362,44 +282,66 @@ function SuitStage({
       }
     }
 
-    return () => { cancelled = true; };
-  }, [suitKey, manifest, customFile]);
+    return () => {
+      cancelled = true;
+      if (currentBuilt) currentBuilt.dispose();
+    };
+  }, [suitKey, manifest, customFile, vfxMats]);
 
-  // Apply wireframe mode
+  // Apply wireframe toggle
   useEffect(() => {
-    if (!loadedData) return;
-    loadedData.meshes.forEach((m) => {
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      mats.forEach((mat) => { if (mat) mat.wireframe = wireframe; });
+    if (!rigData) return;
+    rigData.allMeshes.forEach((m) => {
+      if (m.material) m.material.wireframe = wireframe;
     });
-  }, [loadedData, wireframe]);
+  }, [rigData, wireframe]);
 
-  useEffect(() => { if (repulsorTrigger > 0) repulsorTimer.current = 1.25; }, [repulsorTrigger]);
-  useEffect(() => { if (unibeamTrigger > 0) unibeamTimer.current = 1.55; }, [unibeamTrigger]);
-  useEffect(() => { if (assemblyTrigger > 0) assemblyTimer.current = 0; }, [assemblyTrigger]);
-
-  // Reset all dragged layers & camera
+  // Repulsor trigger (Right -> Left -> Both)
   useEffect(() => {
-    if (!loadedData || resetTrigger === 0) return;
-    loadedData.meshes.forEach((m) => {
-      m.position.copy(m.userData.homeLocal);
-      m.userData.manualWorldOffset = null;
+    if (repulsorRequest.count > 0) {
+      repulsorState.current = { timer: 1.45, mode: repulsorRequest.mode };
+      unibeamTimer.current = 0;
+    }
+  }, [repulsorRequest]);
+
+  // Chest Unibeam trigger
+  useEffect(() => {
+    if (unibeamTrigger > 0) {
+      unibeamTimer.current = 1.65;
+      repulsorState.current.timer = 0;
+    }
+  }, [unibeamTrigger]);
+
+  // Flying Plate Suit-Up Assembly + Reset View trigger
+  useEffect(() => {
+    if (!rigData || assemblyTrigger === 0) return;
+    Object.values(rigData.parts).forEach((grp) => {
+      grp.userData.manualPos = null;
+      grp.userData.manualRot = null;
     });
     setTethers([]);
+    assemblyTime.current = 0;
+    assembling.current = true;
     if (controlsRef.current) controlsRef.current.reset();
-  }, [resetTrigger, loadedData]);
+  }, [assemblyTrigger, rigData]);
 
-  // Helper: Apply a world-space offset to a mesh accurately regardless of internal GLB rotation
-  const applyWorldOffsetToMesh = (mesh, worldDelta) => {
-    if (!mesh.parent) return;
-    const homeWorld = mesh.userData.homeLocal.clone();
-    mesh.parent.localToWorld(homeWorld);
-    const targetWorld = homeWorld.add(worldDelta);
-    mesh.parent.worldToLocal(targetWorld);
-    mesh.position.copy(targetWorld);
+  // Refresh Cyan Hologram Tethers for detached/pulled armor plates
+  const refreshTethers = (built) => {
+    if (!built) return;
+    const lines = [];
+    Object.values(built.parts).forEach((grp) => {
+      if (grp.userData.manualPos && grp.parent) {
+        const hW = grp.userData.homePos.clone();
+        grp.parent.localToWorld(hW);
+        const cW = new THREE.Vector3();
+        grp.getWorldPosition(cW);
+        if (hW.distanceTo(cW) > 0.08) lines.push({ start: hW, end: cW });
+      }
+    });
+    setTethers(lines);
   };
 
-  // Pointer Move & Release for Cursor Spotlight + Clamped Layer Dragging
+  // Direct Cursor Dragging (Pose Joints OR Pull Armor Parts Apart)
   useEffect(() => {
     const dom = gl.domElement;
 
@@ -409,41 +351,55 @@ function SuitStage({
       const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
       pointerPos.current = { x: nx, y: ny };
 
-      if (!dragState.current || !loadedData) return;
-      const mesh = dragState.current.mesh;
-      const ray = new THREE.Raycaster();
-      ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+      if (!dragState.current || !rigData) return;
+      const dx = e.clientX - dragState.current.lastX;
+      const dy = e.clientY - dragState.current.lastY;
+      dragState.current.moved += Math.abs(dx) + Math.abs(dy);
+      dragState.current.lastX = e.clientX;
+      dragState.current.lastY = e.clientY;
 
-      if (ray.ray.intersectPlane(dragPlane, dragHit)) {
-        const delta = dragHit.clone().sub(dragState.current.startPoint);
-        // Clamp offset cleanly inside viewport (horizontal & depth focus)
-        delta.x = Math.max(-2.1, Math.min(2.1, delta.x));
-        delta.y = Math.max(-0.6, Math.min(0.6, delta.y));
-        delta.z = Math.max(-1.6, Math.min(1.6, delta.z));
+      const grp = dragState.current.group;
+      const pid = grp.userData.partId;
 
-        const totalOffset = dragState.current.initialOffset.clone().add(delta);
-        mesh.userData.manualWorldOffset = totalOffset;
-        applyWorldOffsetToMesh(mesh, totalOffset);
-
-        const nextLines = [];
-        loadedData.meshes.forEach((m) => {
-          if (m.userData.manualWorldOffset && m.userData.manualWorldOffset.length() > 0.12 && m.parent) {
-            const hW = m.userData.homeLocal.clone();
-            m.parent.localToWorld(hW);
-            const cW = new THREE.Vector3();
-            m.getWorldPosition(cW);
-            nextLines.push({ start: hW, end: cW });
+      if (interactionMode === "pull") {
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+        if (ray.ray.intersectPlane(dragPlane, dragHit)) {
+          const targetWorld = dragHit.clone().add(dragState.current.worldOffset);
+          if (grp.parent) {
+            grp.parent.worldToLocal(targetWorld);
+            grp.position.copy(targetWorld);
+            grp.userData.manualPos = grp.position.clone();
+            refreshTethers(rigData);
           }
-        });
-        setTethers(nextLines);
+        }
+      } else {
+        // Direct Joint Posing via Cursor Drag
+        if (pid === "head" || pid === "chest" || pid === "abs") {
+          grp.rotation.y = Math.max(-1.1, Math.min(1.1, grp.rotation.y + dx * 0.013));
+          grp.rotation.x = Math.max(-0.55, Math.min(0.55, grp.rotation.x + dy * 0.013));
+        } else {
+          grp.rotation.x = Math.max(-2.4, Math.min(1.2, grp.rotation.x + dy * 0.015));
+          grp.rotation.z = Math.max(-1.8, Math.min(1.8, grp.rotation.z + dx * 0.015));
+        }
+        grp.userData.manualRot = grp.rotation.clone();
       }
     };
 
     const handleUp = () => {
       if (!dragState.current) return;
+      const wasQuickClick = dragState.current.moved < 7;
+      const pid = dragState.current.group.userData.partId;
       dragState.current = null;
       if (controlsRef.current) controlsRef.current.enabled = true;
       dom.style.cursor = "grab";
+
+      if (wasQuickClick) {
+        if (pid === "chest") onHotspotFire("chest");
+        else if (pid === "armR" || pid === "forearmR") onHotspotFire("rightArm");
+        else if (pid === "armL" || pid === "forearmL") onHotspotFire("leftArm");
+        else if (pid === "bootR" || pid === "bootL") onHotspotFire("boots");
+      }
     };
 
     window.addEventListener("pointermove", handleMove);
@@ -452,237 +408,290 @@ function SuitStage({
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
     };
-  }, [gl, camera, loadedData, dragPlane, dragHit]);
+  }, [gl, camera, interactionMode, rigData, dragPlane, dragHit, onHotspotFire]);
 
-  // Main Animation Loop
+  // Smooth Euler lerp helper
+  const lerpRot = (obj, tx, ty, tz, speed) => {
+    if (!obj) return;
+    obj.rotation.x += (tx - obj.rotation.x) * speed;
+    obj.rotation.y += (ty - obj.rotation.y) * speed;
+    obj.rotation.z += (tz - obj.rotation.z) * speed;
+  };
+
+  // Main Animation Loop (Flying Plate Assembly + Video-Accurate Arm-Raising Repulsors + Unibeam + Flight + Dissection)
   useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
-    const breathe = Math.sin(t * 2.1) * 0.022;
+    const breathe = Math.sin(t * 2.1) * 0.018;
 
     if (floorHaloRef.current) floorHaloRef.current.rotation.z = t * 0.35;
 
-    // Live Stark Workshop Rim Spotlight following cursor
     if (cursorLightRef.current) {
       cursorLightRef.current.position.x += (pointerPos.current.x * 4.2 - cursorLightRef.current.position.x) * 0.1;
       cursorLightRef.current.position.y += (pointerPos.current.y * 2.4 + 1.0 - cursorLightRef.current.position.y) * 0.1;
     }
 
-    // Holographic Assembly Scan Sweep
-    if (assemblyTimer.current < 1.75) {
-      assemblyTimer.current += delta;
-      const p = Math.min(1, assemblyTimer.current / 1.6);
+    if (!rigData || !mountedFxRef.current) return;
+    const { parts } = rigData;
+    const fx = mountedFxRef.current;
+
+    // === 1. SEQUENTIAL FLYING PLATE SUIT-UP ASSEMBLY ===
+    if (assembling.current) {
+      assemblyTime.current += delta;
+      const totalDur = 2.05;
+      const scanProg = Math.min(1, assemblyTime.current / totalDur);
       if (scanRingRef.current) {
         scanRingRef.current.visible = true;
-        scanRingRef.current.position.y = -1.6 + p * 3.65;
-        vfxMats.scan.opacity = Math.sin(p * Math.PI) * 0.95;
+        scanRingRef.current.position.y = -1.6 + scanProg * 3.7;
+        vfxMats.scan.opacity = Math.sin(scanProg * Math.PI) * 0.95;
       }
-      if (loadedData) {
-        const flashWire = p > 0.05 && p < 0.68;
-        loadedData.meshes.forEach((m) => {
-          const mats = Array.isArray(m.material) ? m.material : [m.material];
-          mats.forEach((mat) => { if (mat) mat.wireframe = wireframe || flashWire; });
-        });
-      }
-    } else if (scanRingRef.current && scanRingRef.current.visible) {
-      scanRingRef.current.visible = false;
-      if (loadedData) {
-        loadedData.meshes.forEach((m) => {
-          const mats = Array.isArray(m.material) ? m.material : [m.material];
-          mats.forEach((mat) => { if (mat) mat.wireframe = wireframe; });
-        });
-      }
-    }
 
-    // Helmet Visor Scan Ring (when user clicks Helmet)
-    if (visorScanTimer.current > 0) {
-      visorScanTimer.current = Math.max(0, visorScanTimer.current - delta);
-      if (visorScanRef.current) {
-        visorScanRef.current.visible = true;
-        visorScanRef.current.rotation.z = t * 5.0;
-        const s = 1 + (1.0 - visorScanTimer.current) * 0.45;
-        visorScanRef.current.scale.set(s, s, 1);
-      }
-    } else if (visorScanRef.current) {
-      visorScanRef.current.visible = false;
-    }
+      Object.values(parts).forEach((grp) => {
+        const startT = grp.userData.order * 0.16;
+        const rawP = Math.max(0, Math.min(1, (assemblyTime.current - startT) / 0.56));
+        // Cubic out with subtle mechanical lock-in settle
+        const ease = 1 - Math.pow(1 - rawP, 3);
+        grp.visible = rawP > 0.01;
 
-    // True World-Space Horizontal Dissection (HOLO EXPLODE PARTS)
-    const targetExp = explodePercent / 100;
-    smoothExplode.current += (targetExp - smoothExplode.current) * 0.12;
-    if (loadedData && loadedData.meshes.length > 1) {
-      loadedData.meshes.forEach((m) => {
-        if (!m.userData.manualWorldOffset) {
-          const worldDelta = m.userData.dissectWorldVec.clone().multiplyScalar(smoothExplode.current);
-          applyWorldOffsetToMesh(m, worldDelta);
-        }
+        const startPos = grp.userData.homePos.clone().add(grp.userData.flyOffset);
+        grp.position.lerpVectors(startPos, grp.userData.homePos, ease);
+
+        grp.rotation.set(
+          grp.userData.flyRot.x * (1 - ease),
+          grp.userData.flyRot.y * (1 - ease),
+          grp.userData.flyRot.z * (1 - ease)
+        );
       });
+
+      if (assemblyTime.current >= totalDur + 0.15) {
+        assembling.current = false;
+        if (scanRingRef.current) scanRingRef.current.visible = false;
+        Object.values(parts).forEach((grp) => {
+          grp.visible = true;
+          grp.position.copy(grp.userData.homePos);
+          grp.rotation.set(0, 0, 0);
+        });
+      }
+      return;
     }
 
-    // Suit Hover Flight Lift (+1.15 units ABOVE pedestal!) + Subtle Parallax + Recoil
-    const repFire = repulsorTimer.current > 0 && repulsorTimer.current <= 0.64;
-    const uniFire = unibeamTimer.current > 0 && unibeamTimer.current <= 1.05;
-    const recoilX = uniFire ? -0.16 : repFire ? -0.1 : 0;
-    const shake = uniFire ? (Math.random() - 0.5) * 0.035 : repFire ? (Math.random() - 0.5) * 0.02 : 0;
+    // === 2. HOLO DISSECTION (Works identically on Mark VII, Mark L Nanotech, Mark XLII & MK-S!) ===
+    smoothExplode.current += (explodePercent / 100 - smoothExplode.current) * 0.12;
+    Object.values(parts).forEach((grp) => {
+      if (!grp.userData.manualPos) {
+        const targetPos = grp.userData.homePos.clone().addScaledVector(grp.userData.dissectVec, smoothExplode.current);
+        grp.position.lerp(targetPos, 0.18);
+      }
+    });
 
+    // === 3. COMBAT & FLIGHT POSE ENGINE ===
+    const repT = repulsorState.current.timer;
+    const repMode = repulsorState.current.mode;
+    const uniT = unibeamTimer.current;
+
+    const repActive = repT > 0;
+    const repBlast = repT > 0 && repT <= 0.78;
+    const uniActive = uniT > 0;
+    const uniBlast = uniT > 0 && uniT <= 1.05;
+
+    // Stage Hover Height & Firing Shake
+    const shake = uniBlast ? (Math.random() - 0.5) * 0.032 : repBlast ? (Math.random() - 0.5) * 0.018 : 0;
     if (stageRootRef.current) {
-      const targetY = hoverMode ? 1.15 + Math.sin(t * 3.4) * 0.1 : breathe;
+      const targetY = hoverMode ? 1.08 + Math.sin(t * 3.3) * 0.1 : breathe;
       stageRootRef.current.position.y += (targetY - stageRootRef.current.position.y) * 0.1;
       stageRootRef.current.position.x = shake;
-
-      const targetRotY = pointerPos.current.x * 0.12;
-      const targetRotX = (hoverMode ? -0.14 : recoilX) - pointerPos.current.y * 0.04;
-      stageRootRef.current.rotation.y += (targetRotY - stageRootRef.current.rotation.y) * 0.08;
-      stageRootRef.current.rotation.x += (targetRotX - stageRootRef.current.rotation.x) * 0.12;
     }
 
-    // 1. PALM REPULSORS (0.61s bright charge orbs -> 0.64s blazing dual plasma beams!)
-    if (repulsorTimer.current > 0) {
-      repulsorTimer.current = Math.max(0, repulsorTimer.current - delta);
-      const rT = repulsorTimer.current;
-      if (repulsorFxRef.current) repulsorFxRef.current.visible = true;
+    // Desired Joint Rotations per State
+    let chestGoal = [breathe * 0.4, 0, 0];
+    let headGoal = [-pointerPos.current.y * 0.22, pointerPos.current.x * 0.42, 0];
+    let armRGoal = [Math.sin(t * 1.4) * 0.03, 0, -0.05];
+    let armLGoal = [Math.sin(t * 1.4 + 0.5) * 0.03, 0, 0.05];
+    let foreRGoal = [-0.14, 0, 0];
+    let foreLGoal = [-0.14, 0, 0];
+    let legRGoal = [0, 0, 0];
+    let legLGoal = [0, 0, 0];
+    let bootRGoal = [0, 0, 0];
+    let bootLGoal = [0, 0, 0];
 
-      if (rT > 0.64) {
-        // Charge-up phase: glowing orbs swell on both palms
-        const chargeProg = 1 - (rT - 0.64) / 0.61;
-        const orbScale = 0.25 + chargeProg * 1.15;
-        if (palmOrbLRef.current) palmOrbLRef.current.scale.setScalar(orbScale);
-        if (palmOrbRRef.current) palmOrbRRef.current.scale.setScalar(orbScale);
-        if (palmBeamLRef.current) palmBeamLRef.current.visible = false;
-        if (palmBeamRRef.current) palmBeamRRef.current.visible = false;
-        if (actionLightRef.current) actionLightRef.current.intensity = 2.5 + chargeProg * 4.5;
+    if (hoverMode) {
+      // Iconic Iron Man Hover Flight Pose
+      chestGoal = [-0.12, 0, 0];
+      armRGoal = [0.16, 0, -0.28];
+      armLGoal = [0.16, 0, 0.28];
+      foreRGoal = [-0.08, 0, 0];
+      foreLGoal = [-0.08, 0, 0];
+      legRGoal = [-0.12, 0, -0.04];
+      bootRGoal = [0.24, 0, 0];
+      legLGoal = [0.06, 0, 0.04];
+      bootLGoal = [0.14, 0, 0];
+    }
+
+    if (repActive) {
+      // Video-Accurate Palm Repulsor Aiming Pose (raises Right, Left, or Both arms straight forward!)
+      const kick = repBlast ? -0.14 : 0;
+      if (repMode === "right") {
+        chestGoal = [repBlast ? -0.08 : 0.04, 0.34, 0];
+        headGoal = [-0.05, -0.32, 0];
+        armRGoal = [-Math.PI * 0.48 + kick, -0.24, 0.12];
+        foreRGoal = [0.02, 0, 0];
+        armLGoal = [0.34, 0, 0.26];
+        foreLGoal = [-0.42, 0, 0];
+      } else if (repMode === "left") {
+        chestGoal = [repBlast ? -0.08 : 0.04, -0.34, 0];
+        headGoal = [-0.05, 0.32, 0];
+        armLGoal = [-Math.PI * 0.48 + kick, 0.24, -0.12];
+        foreLGoal = [0.02, 0, 0];
+        armRGoal = [0.34, 0, -0.26];
+        foreRGoal = [-0.42, 0, 0];
       } else {
-        // Plasma blast phase: full blazing beams!
-        const blastFade = Math.min(1, rT / 0.45);
-        if (palmOrbLRef.current) palmOrbLRef.current.scale.setScalar(1.5 * blastFade);
-        if (palmOrbRRef.current) palmOrbRRef.current.scale.setScalar(1.5 * blastFade);
-        if (palmBeamLRef.current) {
-          palmBeamLRef.current.visible = true;
-          palmBeamLRef.current.scale.set(blastFade, 1, blastFade);
-        }
-        if (palmBeamRRef.current) {
-          palmBeamRRef.current.visible = true;
-          palmBeamRRef.current.scale.set(blastFade, 1, blastFade);
-        }
-        if (actionLightRef.current) actionLightRef.current.intensity = 9.0 * blastFade + 1.5;
+        chestGoal = [repBlast ? -0.1 : 0.05, 0, 0];
+        headGoal = [0, 0, 0];
+        armRGoal = [-Math.PI * 0.48 + kick, 0.06, 0.12];
+        armLGoal = [-Math.PI * 0.48 + kick, -0.06, -0.12];
+        foreRGoal = [0.02, 0, 0];
+        foreLGoal = [0.02, 0, 0];
       }
-    } else if (repulsorFxRef.current) {
-      repulsorFxRef.current.visible = false;
+    } else if (uniActive) {
+      // Iconic Chest Unibeam Power Stance (arms thrown wide & back, chest thrust forward!)
+      chestGoal = [uniBlast ? -0.16 : 0.08, 0, 0];
+      headGoal = [uniBlast ? 0.12 : -0.06, 0, 0];
+      armRGoal = [0.38, 0, -0.58];
+      armLGoal = [0.38, 0, 0.58];
+      foreRGoal = [-0.35, 0, 0];
+      foreLGoal = [-0.35, 0, 0];
     }
 
-    // 2. CHEST UNIBEAM (0.5s reactor charge + spinning HUD reticle -> 1.05s massive cannon + shockwaves!)
-    if (unibeamTimer.current > 0) {
-      unibeamTimer.current = Math.max(0, unibeamTimer.current - delta);
-      const uT = unibeamTimer.current;
-      if (unibeamFxRef.current) unibeamFxRef.current.visible = true;
+    // Apply rotations (respecting user manual cursor poses unless weapon action overrides)
+    const overridePose = repActive || uniActive;
+    if (!parts.chest.userData.manualRot || overridePose) lerpRot(parts.chest, ...chestGoal, 0.15);
+    if (!parts.head.userData.manualRot || overridePose) lerpRot(parts.head, ...headGoal, 0.14);
+    if (!parts.armR.userData.manualRot || overridePose) lerpRot(parts.armR, ...armRGoal, 0.18);
+    if (!parts.armL.userData.manualRot || overridePose) lerpRot(parts.armL, ...armLGoal, 0.18);
+    if (!parts.forearmR.userData.manualRot || overridePose) lerpRot(parts.forearmR, ...foreRGoal, 0.18);
+    if (!parts.forearmL.userData.manualRot || overridePose) lerpRot(parts.forearmL, ...foreLGoal, 0.18);
+    if (!parts.legR.userData.manualRot) lerpRot(parts.legR, ...legRGoal, 0.12);
+    if (!parts.legL.userData.manualRot) lerpRot(parts.legL, ...legLGoal, 0.12);
+    if (!parts.bootR.userData.manualRot) lerpRot(parts.bootR, ...bootRGoal, 0.12);
+    if (!parts.bootL.userData.manualRot) lerpRot(parts.bootL, ...bootLGoal, 0.12);
 
-      if (chestReticleRef.current) chestReticleRef.current.rotation.z = t * 6.0;
+    // === 4. PALM REPULSOR VFX UPDATE ===
+    if (repActive) {
+      repulsorState.current.timer = Math.max(0, repT - delta);
+      const fireR = repMode === "right" || repMode === "both";
+      const fireL = repMode === "left" || repMode === "both";
 
-      if (uT > 1.05) {
-        const cProg = 1 - (uT - 1.05) / 0.5;
-        if (chestOrbRef.current) chestOrbRef.current.scale.setScalar(0.35 + cProg * 1.45);
-        if (unibeamCoreRef.current) unibeamCoreRef.current.visible = false;
-        if (shockRing1Ref.current) shockRing1Ref.current.visible = false;
-        if (shockRing2Ref.current) shockRing2Ref.current.visible = false;
-        if (actionLightRef.current) actionLightRef.current.intensity = 3.0 + cProg * 6.0;
+      const updatePalm = (pFx, activeSide) => {
+        pFx.visible = activeSide;
+        if (!activeSide) return;
+        const { orb, halo, beamGroup } = pFx.userData;
+        if (repT > 0.78) {
+          const charge = 1 - (repT - 0.78) / 0.67;
+          orb.scale.setScalar(0.25 + charge * 1.15);
+          halo.scale.setScalar(0.3 + charge * 1.4);
+          beamGroup.visible = false;
+        } else {
+          const fade = Math.min(1, repT / 0.42);
+          orb.scale.setScalar(1.55 * fade);
+          halo.scale.setScalar(2.1 * fade);
+          beamGroup.visible = true;
+          beamGroup.scale.set(fade * (1 + Math.sin(t * 48) * 0.08), 1, fade * (1 + Math.sin(t * 48) * 0.08));
+        }
+      };
+
+      updatePalm(fx.palmFxR, fireR);
+      updatePalm(fx.palmFxL, fireL);
+      if (actionLightRef.current) actionLightRef.current.intensity = repBlast ? 9.5 : 4.2;
+    } else {
+      fx.palmFxR.visible = false;
+      fx.palmFxL.visible = false;
+    }
+
+    // === 5. CHEST UNIBEAM VFX UPDATE ===
+    if (uniActive) {
+      unibeamTimer.current = Math.max(0, uniT - delta);
+      fx.chestFx.visible = true;
+      const { orb, reticle, beamGroup, shock1, shock2 } = fx.chestFx.userData;
+      reticle.rotation.z = t * 6.5;
+
+      if (uniT > 1.05) {
+        const charge = 1 - (uniT - 1.05) / 0.6;
+        orb.scale.setScalar(0.3 + charge * 1.4);
+        beamGroup.visible = false;
+        shock1.visible = false;
+        shock2.visible = false;
+        if (actionLightRef.current) actionLightRef.current.intensity = 3.5 + charge * 5.5;
       } else {
-        const bProg = 1 - uT / 1.05;
-        const fade = Math.min(1, uT / 0.35);
-        if (chestOrbRef.current) chestOrbRef.current.scale.setScalar(1.9 * fade);
-        if (unibeamCoreRef.current) {
-          unibeamCoreRef.current.visible = true;
-          unibeamCoreRef.current.scale.set(fade * (1 + Math.sin(t * 45) * 0.08), 1, fade * (1 + Math.sin(t * 45) * 0.08));
-        }
-        if (shockRing1Ref.current) {
-          shockRing1Ref.current.visible = true;
-          shockRing1Ref.current.position.z = 0.55 + bProg * 4.5;
-          shockRing1Ref.current.scale.setScalar(1 + bProg * 3.8);
-        }
-        if (shockRing2Ref.current) {
-          shockRing2Ref.current.visible = true;
-          const b2 = Math.max(0, bProg - 0.18);
-          shockRing2Ref.current.position.z = 0.55 + b2 * 5.2;
-          shockRing2Ref.current.scale.setScalar(1 + b2 * 4.2);
-        }
-        if (actionLightRef.current) actionLightRef.current.intensity = 11.0 * fade + 1.8;
+        const bProg = 1 - uniT / 1.05;
+        const fade = Math.min(1, uniT / 0.35);
+        orb.scale.setScalar(1.85 * fade);
+        beamGroup.visible = true;
+        beamGroup.scale.set(fade * (1 + Math.sin(t * 45) * 0.08), 1, fade * (1 + Math.sin(t * 45) * 0.08));
+        shock1.visible = true;
+        shock1.position.z = 0.25 + bProg * 4.8;
+        shock1.scale.setScalar(1 + bProg * 3.8);
+        shock2.visible = true;
+        const b2 = Math.max(0, bProg - 0.16);
+        shock2.position.z = 0.25 + b2 * 5.2;
+        shock2.scale.setScalar(1 + b2 * 4.2);
+        if (actionLightRef.current) actionLightRef.current.intensity = 11.5 * fade + 1.8;
       }
-    } else if (unibeamFxRef.current) {
-      unibeamFxRef.current.visible = false;
-      if (repulsorTimer.current <= 0 && actionLightRef.current) {
-        actionLightRef.current.intensity = hoverMode ? 4.2 : 1.6;
-      }
+    } else {
+      fx.chestFx.visible = false;
+      if (!repActive && actionLightRef.current) actionLightRef.current.intensity = hoverMode ? 4.2 : 1.6;
     }
 
-    // 3. FLIGHT AFTERBURNER THRUSTERS (Visible right under boots & palms + pulsing pedestal ground wash!)
-    if (thrustersFxRef.current) {
-      thrustersFxRef.current.visible = hoverMode;
-      if (hoverMode) {
-        const flicker = 0.88 + Math.sin(t * 36) * 0.16;
-        thrustersFxRef.current.scale.set(1, flicker, 1);
-      }
-    }
+    // === 6. BOOT & PALM FLIGHT AFTERBURNERS ===
+    const showFlames = hoverMode && !repActive;
+    const flicker = 0.88 + Math.sin(t * 36) * 0.16;
+    [fx.bootFlameR, fx.bootFlameL].forEach((f) => {
+      f.visible = hoverMode;
+      if (hoverMode) f.scale.set(1, flicker, 1);
+    });
+    [fx.palmFlameR, fx.palmFlameL].forEach((f) => {
+      f.visible = showFlames;
+      if (showFlames) f.scale.set(1, flicker, 1);
+    });
     if (pedestalWashRef.current) {
       pedestalWashRef.current.visible = hoverMode;
       if (hoverMode) {
-        const wScale = 0.85 + Math.sin(t * 14) * 0.15;
-        pedestalWashRef.current.scale.set(wScale, wScale, 1);
+        const s = 0.86 + Math.sin(t * 14) * 0.14;
+        pedestalWashRef.current.scale.set(s, s, 1);
       }
     }
   });
 
-  // Identify interactive hotspot zone from 3D world click point
-  const getHotspotFromPoint = (pt) => {
-    const suitY = stageRootRef.current ? stageRootRef.current.position.y : 0;
-    const relY = pt.y - suitY;
-    if (relY > 1.28) return { id: "helmet", label: "HOTSPOT // CLICK HELMET FOR VISOR SCAN" };
-    if (relY >= 0.42 && relY <= 1.28 && Math.abs(pt.x) < 0.34) return { id: "chest", label: "HOTSPOT // CLICK CHEST TO FIRE UNIBEAM" };
-    if (relY >= -0.35 && relY <= 1.15 && Math.abs(pt.x) >= 0.34) return { id: "arms", label: "HOTSPOT // CLICK ARM TO FIRE REPULSORS" };
-    return { id: "boots", label: "HOTSPOT // CLICK BOOTS TO TOGGLE FLIGHT" };
-  };
-
   const handlePointerDown = (e) => {
-    if (!e.object || !e.object.isMesh) return;
+    if (!e.object || !e.object.userData.partId || !rigData) return;
+    e.stopPropagation();
+    const pid = e.object.userData.partId;
+    const grp = rigData.parts[pid];
+    if (!grp) return;
 
-    if (interactionMode === "pull") {
-      e.stopPropagation();
-      if (controlsRef.current) controlsRef.current.enabled = false;
-      gl.domElement.style.cursor = "grabbing";
-      const mesh = e.object;
-      const camDir = new THREE.Vector3();
-      camera.getWorldDirection(camDir);
-      dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), e.point);
-      dragState.current = {
-        mesh,
-        startPoint: e.point.clone(),
-        initialOffset: mesh.userData.manualWorldOffset ? mesh.userData.manualWorldOffset.clone() : new THREE.Vector3()
-      };
-      onServoTick();
-    }
+    if (controlsRef.current) controlsRef.current.enabled = false;
+    gl.domElement.style.cursor = "grabbing";
+
+    const worldPos = new THREE.Vector3();
+    grp.getWorldPosition(worldPos);
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir);
+    dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), e.point);
+
+    dragState.current = {
+      group: grp,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      moved: 0,
+      worldOffset: worldPos.clone().sub(e.point)
+    };
+    onServoTick();
   };
 
-  const handleClick = (e) => {
-    if (interactionMode !== "interact" || !e.object || !e.object.isMesh) return;
-    if (e.delta > 6) return; // Ignore orbit drags
+  const handlePointerOver = (e) => {
+    if (dragState.current || !e.object || !e.object.userData.partLabel) return;
     e.stopPropagation();
-    const spot = getHotspotFromPoint(e.point);
-    if (spot.id === "helmet") {
-      visorScanTimer.current = 1.0;
-      onServoTick();
-    } else {
-      onHotspotFire(spot.id);
-    }
-  };
-
-  const handlePointerMoveOnSuit = (e) => {
-    if (dragState.current || !e.object || !e.object.isMesh) return;
-    e.stopPropagation();
-    if (interactionMode === "pull") {
-      gl.domElement.style.cursor = "grab";
-      onCursorLabel("DRAG LAYER // " + (e.object.userData.layerLabel || "ARMOR MODULE"));
-    } else {
-      gl.domElement.style.cursor = "pointer";
-      const spot = getHotspotFromPoint(e.point);
-      onCursorLabel(spot.label);
-    }
+    gl.domElement.style.cursor = "grab";
+    const verb = interactionMode === "pull" ? "DRAG PART // " : "POSE / CLICK // ";
+    onCursorLabel(verb + e.object.userData.partLabel);
   };
 
   const handlePointerOut = () => {
@@ -690,8 +699,8 @@ function SuitStage({
       gl.domElement.style.cursor = "default";
       onCursorLabel(
         interactionMode === "pull"
-          ? "DRAG LAYERS: SLIDE ARMOR SHELLS APART"
-          : "CLICK CHEST / ARMS / BOOTS OR DRAG TO ORBIT"
+          ? "DRAG PARTS: PULL ANY ARMOR SECTION OFF"
+          : "POSE JOINTS: DRAG LIMBS OR CLICK CHEST / ARMS"
       );
     }
   };
@@ -730,10 +739,9 @@ function SuitStage({
           <ringGeometry args={[2.4, 2.48, 72]} />
           <meshBasicMaterial color={cfg.glow} transparent opacity={0.35} side={THREE.DoubleSide} />
         </mesh>
-        {/* Glowing Thruster Ground-Wash Ring during Hover Flight */}
         <mesh ref={pedestalWashRef} visible={false} position={[0, 0.24, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.35, 1.48, 48]} />
-          <primitive object={vfxMats.shock} attach="material" />
+          <primitive object={vfxMats.flameOuter} attach="material" />
         </mesh>
       </group>
 
@@ -741,141 +749,25 @@ function SuitStage({
 
       {/* Holographic Assembly Scan Ring */}
       <mesh ref={scanRingRef} visible={false} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1.48, 0.028, 10, 64]} />
+        <torusGeometry args={[1.5, 0.028, 10, 64]} />
         <primitive object={vfxMats.scan} attach="material" />
       </mesh>
 
-      {/* Main Loaded Movie Suit + Cinematic Combat & Flight FX */}
+      {/* Articulated 11-Part Movie Armor */}
       <group ref={stageRootRef}>
-        {loadedData && (
-          <primitive
-            object={loadedData.rootObj}
-            onPointerDown={handlePointerDown}
-            onClick={handleClick}
-            onPointerMove={handlePointerMoveOnSuit}
-            onPointerOut={handlePointerOut}
-          />
-        )}
-
-        {/* Subtle Glowing Reactor + Eyes Overlay for Baked FBX Suit (Mark L) */}
-        {loadedData && loadedData.isFbxMatte && (
-          <group>
-            <mesh position={[0, 0.88, 0.34]} rotation={[Math.PI / 2, 0, Math.PI]}>
-              <cylinderGeometry args={[0.12, 0.12, 0.03, 3]} />
-              <primitive object={vfxMats.whiteCore} attach="material" />
-            </mesh>
-            <mesh position={[-0.085, 1.56, 0.27]}>
-              <boxGeometry args={[0.085, 0.024, 0.02]} />
-              <primitive object={vfxMats.whiteCore} attach="material" />
-            </mesh>
-            <mesh position={[0.085, 1.56, 0.27]}>
-              <boxGeometry args={[0.085, 0.024, 0.02]} />
-              <primitive object={vfxMats.whiteCore} attach="material" />
-            </mesh>
+        {rigData && (
+          <group position={[0, -1.57, 0]}>
+            <primitive
+              object={rigData.rigRoot}
+              onPointerDown={handlePointerDown}
+              onPointerOver={handlePointerOver}
+              onPointerOut={handlePointerOut}
+            />
           </group>
         )}
-
-        {/* Helmet Visor Scan Reticle */}
-        <mesh ref={visorScanRef} visible={false} position={[0, 1.55, 0.32]}>
-          <torusGeometry args={[0.32, 0.016, 10, 32]} />
-          <primitive object={vfxMats.shock} attach="material" />
-        </mesh>
-
-        {/* 1. PALM REPULSORS FX */}
-        <group ref={repulsorFxRef} visible={false}>
-          <group position={[-0.76, 0.06, 0.28]}>
-            <mesh ref={palmOrbLRef}>
-              <sphereGeometry args={[0.16, 20, 20]} />
-              <primitive object={vfxMats.whiteCore} attach="material" />
-            </mesh>
-            <group ref={palmBeamLRef} rotation={[Math.PI / 2 - 0.16, -0.18, 0]} position={[0, 0, 0]}>
-              <mesh position={[0, 4.2, 0]}>
-                <cylinderGeometry args={[0.055, 0.11, 8.4, 18]} />
-                <primitive object={vfxMats.whiteCore} attach="material" />
-              </mesh>
-              <mesh position={[0, 4.2, 0]}>
-                <cylinderGeometry args={[0.13, 0.28, 8.4, 18]} />
-                <primitive object={vfxMats.cyanSheath} attach="material" />
-              </mesh>
-            </group>
-          </group>
-
-          <group position={[0.76, 0.06, 0.28]}>
-            <mesh ref={palmOrbRRef}>
-              <sphereGeometry args={[0.16, 20, 20]} />
-              <primitive object={vfxMats.whiteCore} attach="material" />
-            </mesh>
-            <group ref={palmBeamRRef} rotation={[Math.PI / 2 - 0.16, 0.18, 0]} position={[0, 0, 0]}>
-              <mesh position={[0, 4.2, 0]}>
-                <cylinderGeometry args={[0.055, 0.11, 8.4, 18]} />
-                <primitive object={vfxMats.whiteCore} attach="material" />
-              </mesh>
-              <mesh position={[0, 4.2, 0]}>
-                <cylinderGeometry args={[0.13, 0.28, 8.4, 18]} />
-                <primitive object={vfxMats.cyanSheath} attach="material" />
-              </mesh>
-            </group>
-          </group>
-        </group>
-
-        {/* 2. CHEST UNIBEAM CANNON FX */}
-        <group ref={unibeamFxRef} visible={false} position={[0, 0.88, 0.36]}>
-          <mesh ref={chestOrbRef}>
-            <sphereGeometry args={[0.2, 24, 24]} />
-            <primitive object={vfxMats.whiteCore} attach="material" />
-          </mesh>
-          <mesh ref={chestReticleRef} position={[0, 0, 0.06]}>
-            <torusGeometry args={[0.36, 0.018, 10, 6]} />
-            <primitive object={vfxMats.shock} attach="material" />
-          </mesh>
-          <group ref={unibeamCoreRef} rotation={[Math.PI / 2, 0, 0]}>
-            <mesh position={[0, 4.8, 0]}>
-              <cylinderGeometry args={[0.13, 0.26, 9.6, 24]} />
-              <primitive object={vfxMats.whiteCore} attach="material" />
-            </mesh>
-            <mesh position={[0, 4.8, 0]}>
-              <cylinderGeometry args={[0.28, 0.62, 9.6, 24]} />
-              <primitive object={vfxMats.cyanSheath} attach="material" />
-            </mesh>
-          </group>
-          <mesh ref={shockRing1Ref} position={[0, 0, 0.5]}>
-            <torusGeometry args={[0.34, 0.035, 12, 36]} />
-            <primitive object={vfxMats.shock} attach="material" />
-          </mesh>
-          <mesh ref={shockRing2Ref} position={[0, 0, 0.5]}>
-            <torusGeometry args={[0.28, 0.028, 12, 36]} />
-            <primitive object={vfxMats.shock} attach="material" />
-          </mesh>
-        </group>
-
-        {/* 3. FLIGHT AFTERBURNER THRUSTERS (Boots + Palm Stabilizers) */}
-        <group ref={thrustersFxRef} visible={false}>
-          {[-0.36, 0.36].map((xPos, idx) => (
-            <group key={idx} position={[xPos, -1.58, 0.04]}>
-              <mesh position={[0, -0.58, 0]} rotation={[Math.PI, 0, 0]}>
-                <coneGeometry args={[0.11, 1.15, 18]} />
-                <primitive object={vfxMats.flameInner} attach="material" />
-              </mesh>
-              <mesh position={[0, -0.78, 0]} rotation={[Math.PI, 0, 0]}>
-                <coneGeometry args={[0.24, 1.55, 18]} />
-                <primitive object={vfxMats.flameOuter} attach="material" />
-              </mesh>
-            </group>
-          ))}
-          {[-0.78, 0.78].map((xPos, idx) => (
-            <group key={idx} position={[xPos, -0.02, 0.14]}>
-              <mesh position={[0, -0.38, 0]} rotation={[Math.PI, 0, 0]}>
-                <coneGeometry args={[0.06, 0.75, 16]} />
-                <primitive object={vfxMats.flameInner} attach="material" />
-              </mesh>
-              <mesh position={[0, -0.5, 0]} rotation={[Math.PI, 0, 0]}>
-                <coneGeometry args={[0.14, 1.0, 16]} />
-                <primitive object={vfxMats.flameOuter} attach="material" />
-              </mesh>
-            </group>
-          ))}
-          <Sparkles count={45} position={[0, -2.0, 0]} scale={[1.6, 1.4, 1.6]} size={3} speed={2.5} color={cfg.glow} />
-        </group>
+        {hoverMode && (
+          <Sparkles count={45} position={[0, -1.9, 0]} scale={[1.6, 1.4, 1.6]} size={3} speed={2.5} color="#FFB040" />
+        )}
       </group>
 
       {/* Cyan Hologram Tether Lines */}
