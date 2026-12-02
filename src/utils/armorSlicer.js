@@ -1,20 +1,29 @@
 import * as THREE from "three";
 
 const PART_DEFS = {
-  chest:    { label: "CHEST & ARC REACTOR",  order: 3, parent: null,       flyOffset: [0, 1.5, -1.6],   flyRot: [0.35, 0, 0],     dissect: [0, 0.12, 0.45] },
-  abs:      { label: "ABDOMEN & PELVIS",     order: 2, parent: null,       flyOffset: [0, -0.6, -1.8],  flyRot: [-0.3, 0, 0],     dissect: [0, -0.05, -0.35] },
-  head:     { label: "HELMET ASSEMBLY",      order: 6, parent: "chest",    flyOffset: [0, 2.4, 0.6],    flyRot: [-0.45, 0.5, 0],  dissect: [0, 0.95, 0.15] },
-  armR:     { label: "RIGHT SHOULDER & ARM", order: 4, parent: "chest",    flyOffset: [-2.4, 1.1, 0.5], flyRot: [0.4, -0.6, 0.6], dissect: [-0.75, 0.2, 0.08] },
-  armL:     { label: "LEFT SHOULDER & ARM",  order: 4, parent: "chest",    flyOffset: [2.4, 1.1, 0.5],  flyRot: [0.4, 0.6, -0.6], dissect: [0.75, 0.2, 0.08] },
-  forearmR: { label: "RIGHT GAUNTLET",       order: 5, parent: "armR",     flyOffset: [-2.1, -0.5, 1.4],flyRot: [-0.6, -0.5, 0.4],dissect: [-0.55, -0.25, 0.3] },
-  forearmL: { label: "LEFT GAUNTLET",        order: 5, parent: "armL",     flyOffset: [2.1, -0.5, 1.4], flyRot: [-0.6, 0.5, -0.4],dissect: [0.55, -0.25, 0.3] },
-  legR:     { label: "RIGHT THIGH ARMOR",    order: 1, parent: "abs",      flyOffset: [-1.4, -1.4, 0.5],flyRot: [0.3, -0.3, 0.3], dissect: [-0.38, -0.32, 0.12] },
-  legL:     { label: "LEFT THIGH ARMOR",     order: 1, parent: "abs",      flyOffset: [1.4, -1.4, 0.5], flyRot: [0.3, 0.3, -0.3], dissect: [0.38, -0.32, 0.12] },
-  bootR:    { label: "RIGHT SHIN & BOOT",    order: 0, parent: "legR",     flyOffset: [-1.2, -2.0, 0.8],flyRot: [-0.5, 0, 0.25],  dissect: [-0.28, -0.52, 0.2] },
-  bootL:    { label: "LEFT SHIN & BOOT",     order: 0, parent: "legL",     flyOffset: [1.2, -2.0, 0.8], flyRot: [-0.5, 0, -0.25], dissect: [0.28, -0.52, 0.2] }
+  chest:    { label: "CHEST & ARC REACTOR",  order: 3, parent: null,    flyOffset: [0, 1.35, -1.5],  flyRot: [0.3, 0, 0],      dissect: [0, 0.1, 0.4] },
+  abs:      { label: "ABDOMEN & PELVIS",     order: 2, parent: null,    flyOffset: [0, -0.5, -1.6],  flyRot: [-0.25, 0, 0],    dissect: [0, -0.05, -0.3] },
+  head:     { label: "HELMET ASSEMBLY",      order: 6, parent: "chest", flyOffset: [0, 2.2, 0.55],   flyRot: [-0.4, 0.45, 0],  dissect: [0, 0.85, 0.12] },
+  armR:     { label: "RIGHT SHOULDER & ARM", order: 4, parent: "chest", flyOffset: [-2.2, 1.0, 0.45],flyRot: [0.35, -0.5, 0.5],dissect: [-0.68, 0.18, 0.08] },
+  armL:     { label: "LEFT SHOULDER & ARM",  order: 4, parent: "chest", flyOffset: [2.2, 1.0, 0.45], flyRot: [0.35, 0.5, -0.5],dissect: [0.68, 0.18, 0.08] },
+  forearmR: { label: "RIGHT GAUNTLET",       order: 5, parent: "armR",  flyOffset: [-1.9, -0.4, 1.2],flyRot: [-0.5, -0.4, 0.3],dissect: [-0.5, -0.22, 0.25] },
+  forearmL: { label: "LEFT GAUNTLET",        order: 5, parent: "armL",  flyOffset: [1.9, -0.4, 1.2], flyRot: [-0.5, 0.4, -0.3],dissect: [0.5, -0.22, 0.25] },
+  legR:     { label: "RIGHT THIGH ARMOR",    order: 1, parent: "abs",   flyOffset: [-1.3, -1.2, 0.4],flyRot: [0.25, -0.25, 0.2],dissect: [-0.35, -0.28, 0.1] },
+  legL:     { label: "LEFT THIGH ARMOR",     order: 1, parent: "abs",   flyOffset: [1.3, -1.2, 0.4], flyRot: [0.25, 0.25, -0.2],dissect: [0.35, -0.28, 0.1] },
+  bootR:    { label: "RIGHT SHIN & BOOT",    order: 0, parent: "legR",  flyOffset: [-1.1, -1.8, 0.7],flyRot: [-0.4, 0, 0.2],   dissect: [-0.26, -0.48, 0.18] },
+  bootL:    { label: "LEFT SHIN & BOOT",     order: 0, parent: "legL",  flyOffset: [1.1, -1.8, 0.7], flyRot: [-0.4, 0, -0.2],  dissect: [0.26, -0.48, 0.18] }
 };
 
-export function createRecoloredTexture(sourceTex, mode) {
+function sharpenTexture(tex, maxAnisotropy) {
+  if (!tex) return;
+  tex.anisotropy = Math.min(16, maxAnisotropy || 8);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+}
+
+export function createRecoloredTexture(sourceTex, mode, maxAnisotropy) {
   if (!sourceTex || !sourceTex.image || (mode !== "gold42" && mode !== "stealth")) return sourceTex;
   try {
     const img = sourceTex.image;
@@ -22,7 +31,8 @@ export function createRecoloredTexture(sourceTex, mode) {
     const h = img.height || img.naturalHeight;
     if (!w || !h) return sourceTex;
 
-    const scale = Math.min(1, 1024 / Math.max(w, h));
+    // Preserve up to 2048px native resolution for razor-sharp panel lines
+    const scale = Math.min(1, 2048 / Math.max(w, h));
     const cw = Math.max(1, Math.round(w * scale));
     const ch = Math.max(1, Math.round(h * scale));
 
@@ -68,25 +78,28 @@ export function createRecoloredTexture(sourceTex, mode) {
     nextTex.wrapS = sourceTex.wrapS;
     nextTex.wrapT = sourceTex.wrapT;
     nextTex.colorSpace = THREE.SRGBColorSpace;
-    nextTex.needsUpdate = true;
+    sharpenTexture(nextTex, maxAnisotropy);
     return nextTex;
   } catch {
     return sourceTex;
   }
 }
 
-function upgradeMaterial(m, fallbackTexture, tintMode, isFbxMatte) {
+function upgradeMaterial(m, fallbackTexture, tintMode, isFbxMatte, maxAnisotropy) {
   if (isFbxMatte) {
     const mapTex = (m && m.map) ? m.map : fallbackTexture;
-    if (mapTex) mapTex.colorSpace = THREE.SRGBColorSpace;
+    if (mapTex) {
+      mapTex.colorSpace = THREE.SRGBColorSpace;
+      sharpenTexture(mapTex, maxAnisotropy);
+    }
     return new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(0xffffff),
       map: mapTex,
-      metalness: 0.34,
-      roughness: 0.36,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.16,
-      envMapIntensity: 0.95,
+      metalness: 0.38,
+      roughness: 0.32,
+      clearcoat: 0.8,
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 1.0,
       side: THREE.DoubleSide
     });
   }
@@ -94,10 +107,10 @@ function upgradeMaterial(m, fallbackTexture, tintMode, isFbxMatte) {
     return new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: fallbackTexture,
-      metalness: 0.74,
-      roughness: 0.25,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.14,
+      metalness: 0.78,
+      roughness: 0.24,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.12,
       side: THREE.DoubleSide
     });
   }
@@ -106,24 +119,32 @@ function upgradeMaterial(m, fallbackTexture, tintMode, isFbxMatte) {
     cloned.map = fallbackTexture;
     cloned.color = new THREE.Color(0xffffff);
   }
-  if (cloned.map && (tintMode === "gold42" || tintMode === "stealth")) {
-    cloned.map = createRecoloredTexture(cloned.map, tintMode);
-    cloned.color = new THREE.Color(0xffffff);
+  if (cloned.map) {
+    if (tintMode === "gold42" || tintMode === "stealth") {
+      cloned.map = createRecoloredTexture(cloned.map, tintMode, maxAnisotropy);
+      cloned.color = new THREE.Color(0xffffff);
+    } else {
+      sharpenTexture(cloned.map, maxAnisotropy);
+    }
   }
+  if (cloned.normalMap) sharpenTexture(cloned.normalMap, maxAnisotropy);
+  if (cloned.roughnessMap) sharpenTexture(cloned.roughnessMap, maxAnisotropy);
+  if (cloned.metalnessMap) sharpenTexture(cloned.metalnessMap, maxAnisotropy);
+
   if (tintMode === "stealth") {
-    if ("metalness" in cloned) cloned.metalness = 0.65;
-    if ("roughness" in cloned) cloned.roughness = 0.42;
+    if ("metalness" in cloned) cloned.metalness = 0.68;
+    if ("roughness" in cloned) cloned.roughness = 0.38;
   } else {
-    if ("metalness" in cloned) cloned.metalness = Math.max(cloned.metalness ?? 0.5, 0.72);
-    if ("roughness" in cloned) cloned.roughness = Math.min(cloned.roughness ?? 0.45, 0.28);
+    if ("metalness" in cloned) cloned.metalness = Math.max(cloned.metalness ?? 0.5, 0.78);
+    if ("roughness" in cloned) cloned.roughness = Math.min(cloned.roughness ?? 0.42, 0.26);
   }
-  if ("envMapIntensity" in cloned) cloned.envMapIntensity = 1.35;
+  if ("envMapIntensity" in cloned) cloned.envMapIntensity = 1.25;
   cloned.side = THREE.DoubleSide;
   cloned.needsUpdate = true;
   return cloned;
 }
 
-export function buildArticulatedArmor(rawObj, entry) {
+export function buildArticulatedArmor(rawObj, entry, maxAnisotropy = 16) {
   const SUIT_H = 3.5;
   rawObj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(rawObj);
@@ -144,11 +165,12 @@ export function buildArticulatedArmor(rawObj, entry) {
   if (entry.fallbackTexture) {
     fallbackTexture = new THREE.TextureLoader().load(entry.fallbackTexture);
     fallbackTexture.colorSpace = THREE.SRGBColorSpace;
+    sharpenTexture(fallbackTexture, maxAnisotropy);
   }
 
-  // Pass 1: Collect normalized non-indexed geometries + measure armpit gap automatically
+  // Pass 1: Collect normalized geometries & auto-detect armpit gap
   const sourceChunks = [];
-  const gapBins = new Int32Array(20); // |x| from 0.20 to 0.60 in 0.02 steps
+  const gapBins = new Int32Array(20);
 
   rawObj.traverse((node) => {
     if (!node.isMesh || !node.geometry) return;
@@ -171,7 +193,7 @@ export function buildArticulatedArmor(rawObj, entry) {
     }
 
     const origMats = Array.isArray(node.material) ? node.material : [node.material];
-    const upgradedMats = origMats.map((m) => upgradeMaterial(m, fallbackTexture, tintMode, isFbxMatte));
+    const upgradedMats = origMats.map((m) => upgradeMaterial(m, fallbackTexture, tintMode, isFbxMatte, maxAnisotropy));
     const groups = rawGeo.groups && rawGeo.groups.length > 0
       ? rawGeo.groups
       : [{ start: 0, count: pos.count, materialIndex: 0 }];
@@ -179,8 +201,7 @@ export function buildArticulatedArmor(rawObj, entry) {
     sourceChunks.push({ geo: rawGeo, mats: upgradedMats, groups });
   });
 
-  // Find minimum-density bin between |x| = 0.28 and 0.48 (exact ribcage-to-arm gap)
-  let bestBin = 8; // default 0.36
+  let bestBin = 8;
   let minCount = Infinity;
   for (let b = 4; b <= 13; b++) {
     if (gapBins[b] < minCount) {
@@ -190,33 +211,30 @@ export function buildArticulatedArmor(rawObj, entry) {
   }
   const armSplitX = 0.2 + (bestBin + 0.5) * 0.02;
 
-  // Pass 2: Classify every triangle into the 11 anatomical armor buckets + compute exact bounds
+  // Pass 2: Clean anatomical partitioning along natural armor seams
   const buckets = {};
   const partStats = {};
   Object.keys(PART_DEFS).forEach((k) => {
-    buckets[k] = new Map(); // material -> { pos:[], norm:[], uv:[] }
+    buckets[k] = new Map();
     partStats[k] = {
-      minX: Infinity, maxX: -Infinity,
-      minY: Infinity, maxY: -Infinity,
-      minZ: Infinity, maxZ: -Infinity,
       sumX: 0, sumY: 0, sumZ: 0, count: 0,
-      lowPts: [], topPts: [], frontPts: []
+      lowPts: [], frontPts: []
     };
   });
 
   const classifyTriangle = (cx, cy) => {
     const h = cy / SUIT_H;
     const ax = Math.abs(cx);
-    if (h > 0.845 && ax < 0.36) return "head";
-    const shoulderCurve = armSplitX + Math.max(0, (h - 0.68) * 0.34);
-    if (h > 0.39 && h <= 0.87 && ax > shoulderCurve) {
-      const side = cx < 0 ? "R" : "L"; // Character's Right is -X, Left is +X
-      return h < 0.605 ? "forearm" + side : "arm" + side;
+    if (h > 0.852 && ax < 0.34) return "head";
+    const shoulderCurve = armSplitX + Math.max(0, (h - 0.70) * 0.28);
+    if (h > 0.38 && h <= 0.875 && ax > shoulderCurve) {
+      const side = cx < 0 ? "R" : "L";
+      return h < 0.615 ? "forearm" + side : "arm" + side;
     }
-    if (h > 0.555) return "chest";
-    if (h > 0.44) return "abs";
+    if (h > 0.562) return "chest";
+    if (h > 0.455) return "abs";
     const side = cx < 0 ? "R" : "L";
-    return h < 0.235 ? "boot" + side : "leg" + side;
+    return h < 0.252 ? "boot" + side : "leg" + side;
   };
 
   sourceChunks.forEach(({ geo, mats, groups }) => {
@@ -240,18 +258,11 @@ export function buildArticulatedArmor(rawObj, entry) {
 
         const pid = classifyTriangle(cx, cy);
         const st = partStats[pid];
-        if (cx < st.minX) st.minX = cx;
-        if (cx > st.maxX) st.maxX = cx;
-        if (cy < st.minY) st.minY = cy;
-        if (cy > st.maxY) st.maxY = cy;
-        if (cz < st.minZ) st.minZ = cz;
-        if (cz > st.maxZ) st.maxZ = cz;
         st.sumX += cx; st.sumY += cy; st.sumZ += cz; st.count++;
 
-        // Collect anchor samples for palms, chest reactor, and boot soles
         if (pid === "forearmR" || pid === "forearmL" || pid === "bootR" || pid === "bootL") {
-          if (st.count % 3 === 0) st.lowPts.push(cx, cy, cz);
-        } else if (pid === "chest" && Math.abs(cx) < 0.16 && cy > 2.34 && cy < 2.74 && cz > 0) {
+          if (st.count % 2 === 0) st.lowPts.push(cx, cy, cz);
+        } else if (pid === "chest" && Math.abs(cx) < 0.14 && cy > 2.36 && cy < 2.72 && cz > 0) {
           st.frontPts.push(cx, cy, cz);
         }
 
@@ -279,85 +290,73 @@ export function buildArticulatedArmor(rawObj, entry) {
     geo.dispose();
   });
 
-  // Helper to compute centroid of lowest N% points (palms & boot soles)
-  const getLowestCentroid = (pts, fallback) => {
+  // Compute palm center (slightly above fingertip minY so thruster/repulsor starts FLUSH at palm!)
+  const getHandPalmAnchor = (pts, fallback) => {
     if (!pts || pts.length < 3) return fallback.clone();
     let minY = Infinity;
     for (let i = 1; i < pts.length; i += 3) if (pts[i] < minY) minY = pts[i];
-    const cutoff = minY + 0.12;
+    const lo = minY + 0.08;
+    const hi = minY + 0.24;
     let sx = 0, sy = 0, sz = 0, c = 0;
     for (let i = 0; i < pts.length; i += 3) {
-      if (pts[i + 1] <= cutoff) {
+      if (pts[i + 1] >= lo && pts[i + 1] <= hi) {
         sx += pts[i]; sy += pts[i + 1]; sz += pts[i + 2]; c++;
       }
     }
-    return c > 0 ? new THREE.Vector3(sx / c, minY + 0.04, sz / c) : fallback.clone();
+    return c > 0 ? new THREE.Vector3(sx / c, minY + 0.14, sz / c) : fallback.clone();
   };
 
-  // Helper to compute exact front chest Arc Reactor coordinate
+  // Compute boot sole center (flush with bottom of boot nozzle!)
+  const getBootSoleAnchor = (pts, fallback) => {
+    if (!pts || pts.length < 3) return fallback.clone();
+    let minY = Infinity;
+    for (let i = 1; i < pts.length; i += 3) if (pts[i] < minY) minY = pts[i];
+    const hi = minY + 0.08;
+    let sx = 0, sz = 0, c = 0;
+    for (let i = 0; i < pts.length; i += 3) {
+      if (pts[i + 1] <= hi) { sx += pts[i]; sz += pts[i + 2]; c++; }
+    }
+    return c > 0 ? new THREE.Vector3(sx / c, minY + 0.02, sz / c) : fallback.clone();
+  };
+
+  // Compute exact front chest Arc Reactor coordinate
   const getChestReactorPoint = () => {
     const pts = partStats.chest.frontPts;
     if (!pts || pts.length < 3) return new THREE.Vector3(0, 2.54, 0.34);
     let maxZ = -Infinity;
     for (let i = 2; i < pts.length; i += 3) if (pts[i] > maxZ) maxZ = pts[i];
-    const cutoff = maxZ - 0.04;
+    const cutoff = maxZ - 0.035;
     let sy = 0, c = 0;
     for (let i = 0; i < pts.length; i += 3) {
       if (pts[i + 2] >= cutoff) { sy += pts[i + 1]; c++; }
     }
-    return new THREE.Vector3(0, c > 0 ? sy / c : 2.54, maxZ + 0.03);
+    return new THREE.Vector3(0, c > 0 ? sy / c : 2.54, maxZ + 0.015);
   };
 
-  const avgZ = (pid) => {
-    const st = partStats[pid];
-    return st.count > 0 ? st.sumZ / st.count : 0;
-  };
-  const avgX = (pid, fb) => {
-    const st = partStats[pid];
-    return st.count > 0 ? st.sumX / st.count : fb;
-  };
+  const avgZ = (pid) => (partStats[pid].count > 0 ? partStats[pid].sumZ / partStats[pid].count : 0);
+  const avgX = (pid, fb) => (partStats[pid].count > 0 ? partStats[pid].sumX / partStats[pid].count : fb);
 
-  // Exact Anatomical Joint Pivots in normalized [0..3.5] suit coordinates
   const pivots = {
     chest:    new THREE.Vector3(0, 2.38, avgZ("chest")),
-    abs:      new THREE.Vector3(0, 1.72, avgZ("abs")),
-    head:     new THREE.Vector3(0, 2.94, avgZ("head")),
-    armR:     new THREE.Vector3(-(armSplitX + 0.07), 2.74, avgZ("armR")),
-    armL:     new THREE.Vector3(+(armSplitX + 0.07), 2.74, avgZ("armL")),
-    forearmR: new THREE.Vector3(avgX("forearmR", -0.58), 2.11, avgZ("forearmR")),
-    forearmL: new THREE.Vector3(avgX("forearmL", 0.58), 2.11, avgZ("forearmL")),
-    legR:     new THREE.Vector3(avgX("legR", -0.22), 1.54, avgZ("legR")),
-    legL:     new THREE.Vector3(avgX("legL", 0.22), 1.54, avgZ("legL")),
-    bootR:    new THREE.Vector3(avgX("bootR", -0.24), 0.82, avgZ("bootR")),
-    bootL:    new THREE.Vector3(avgX("bootL", 0.24), 0.82, avgZ("bootL"))
+    abs:      new THREE.Vector3(0, 1.74, avgZ("abs")),
+    head:     new THREE.Vector3(0, 2.96, avgZ("head")),
+    armR:     new THREE.Vector3(-(armSplitX + 0.06), 2.75, avgZ("armR")),
+    armL:     new THREE.Vector3(+(armSplitX + 0.06), 2.75, avgZ("armL")),
+    forearmR: new THREE.Vector3(avgX("forearmR", -0.58), 2.15, avgZ("forearmR")),
+    forearmL: new THREE.Vector3(avgX("forearmL", 0.58), 2.15, avgZ("forearmL")),
+    legR:     new THREE.Vector3(avgX("legR", -0.22), 1.58, avgZ("legR")),
+    legL:     new THREE.Vector3(avgX("legL", 0.22), 1.58, avgZ("legL")),
+    bootR:    new THREE.Vector3(avgX("bootR", -0.24), 0.88, avgZ("bootR")),
+    bootL:    new THREE.Vector3(avgX("bootL", 0.24), 0.88, avgZ("bootL"))
   };
 
-  // Create Hierarchical Articulated Rig Root (feet planted at y = 0 inside rigRoot)
   const rigRoot = new THREE.Group();
   const parts = {};
   const allMeshes = [];
   const allGeos = [];
   const allMats = new Set();
 
-  // Mechanical Titanium Joint Actuator Material (fills inside joints cleanly when limbs move)
-  const jointMetalMat = new THREE.MeshStandardMaterial({ color: 0x1A232D, metalness: 0.88, roughness: 0.34 });
-  const jointRingMat = new THREE.MeshBasicMaterial({ color: 0x00E5FF, transparent: true, opacity: 0.55 });
-  allMats.add(jointMetalMat);
-  allMats.add(jointRingMat);
-
-  const jointRadii = {
-    head: 0.13,
-    armR: 0.15,
-    armL: 0.15,
-    forearmR: 0.105,
-    forearmL: 0.105,
-    legR: 0.15,
-    legL: 0.15,
-    bootR: 0.11,
-    bootL: 0.11
-  };
-
-  // First instantiate all 11 groups and build their local-space BufferGeometries
+  // Build all 11 armor groups cleanly — ZERO protruding spheres or cyan bands!
   Object.keys(PART_DEFS).forEach((pid) => {
     const def = PART_DEFS[pid];
     const piv = pivots[pid];
@@ -390,32 +389,17 @@ export function buildArticulatedArmor(rawObj, entry) {
       allMeshes.push(mesh);
     });
 
-    // Insert dark titanium mechanical joint actuator inside moving sockets
-    if (jointRadii[pid]) {
-      const r = jointRadii[pid];
-      const sphereGeo = new THREE.SphereGeometry(r, 16, 14);
-      const ringGeo = new THREE.TorusGeometry(r * 0.92, 0.012, 8, 24);
-      allGeos.push(sphereGeo, ringGeo);
-      const cap = new THREE.Mesh(sphereGeo, jointMetalMat);
-      const servoRing = new THREE.Mesh(ringGeo, jointRingMat);
-      servoRing.rotation.x = Math.PI / 2;
-      cap.userData.partId = pid;
-      cap.userData.partLabel = def.label;
-      grp.add(cap, servoRing);
-    }
-
     parts[pid] = grp;
   });
 
-  // Wire Parent-Child Skeleton Hierarchy & Store Home Transforms
+  // Wire Skeleton Hierarchy & Store Home Transforms
   Object.keys(PART_DEFS).forEach((pid) => {
     const def = PART_DEFS[pid];
     const grp = parts[pid];
     const piv = pivots[pid];
 
     if (def.parent && parts[def.parent]) {
-      const parentPiv = pivots[def.parent];
-      grp.position.copy(piv.clone().sub(parentPiv));
+      grp.position.copy(piv.clone().sub(pivots[def.parent]));
       parts[def.parent].add(grp);
     } else {
       grp.position.copy(piv);
@@ -436,26 +420,23 @@ export function buildArticulatedArmor(rawObj, entry) {
     };
   });
 
-  // Compute exact local emitter anchor coordinates for Beams & Thrusters
-  const palmRWorld = getLowestCentroid(partStats.forearmR.lowPts, new THREE.Vector3(-0.68, 1.48, 0.06));
-  const palmLWorld = getLowestCentroid(partStats.forearmL.lowPts, new THREE.Vector3(0.68, 1.48, 0.06));
+  const palmRWorld = getHandPalmAnchor(partStats.forearmR.lowPts, new THREE.Vector3(-0.68, 1.56, 0.04));
+  const palmLWorld = getHandPalmAnchor(partStats.forearmL.lowPts, new THREE.Vector3(0.68, 1.56, 0.04));
   const reactorWorld = getChestReactorPoint();
-  const soleRWorld = getLowestCentroid(partStats.bootR.lowPts, new THREE.Vector3(-0.26, 0.02, 0.02));
-  const soleLWorld = getLowestCentroid(partStats.bootL.lowPts, new THREE.Vector3(0.26, 0.02, 0.02));
-
-  const anchors = {
-    palmR: palmRWorld.clone().sub(pivots.forearmR),
-    palmL: palmLWorld.clone().sub(pivots.forearmL),
-    reactor: reactorWorld.clone().sub(pivots.chest),
-    soleR: soleRWorld.clone().sub(pivots.bootR),
-    soleL: soleLWorld.clone().sub(pivots.bootL)
-  };
+  const soleRWorld = getBootSoleAnchor(partStats.bootR.lowPts, new THREE.Vector3(-0.26, 0.02, 0.02));
+  const soleLWorld = getBootSoleAnchor(partStats.bootL.lowPts, new THREE.Vector3(0.26, 0.02, 0.02));
 
   return {
     rigRoot,
     parts,
     allMeshes,
-    anchors,
+    anchors: {
+      palmR: palmRWorld.clone().sub(pivots.forearmR),
+      palmL: palmLWorld.clone().sub(pivots.forearmL),
+      reactor: reactorWorld.clone().sub(pivots.chest),
+      soleR: soleRWorld.clone().sub(pivots.bootR),
+      soleL: soleLWorld.clone().sub(pivots.bootL)
+    },
     isFbxMatte,
     dispose: () => {
       allGeos.forEach((g) => g.dispose());
