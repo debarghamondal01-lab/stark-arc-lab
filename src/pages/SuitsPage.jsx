@@ -22,7 +22,7 @@ const REPULSOR_MODES = ["right", "left", "both"];
 export default function SuitsPage() {
   usePageMeta(
     "Hall of Armor 3D Suit Simulator | Stark Arc Lab",
-    "Interactive 3D Hall of Armor featuring articulated 11-part Mark VII, Mark L Nanotech, Mark XLII, and MK-S Nighthawk movie armors with arm-raising palm repulsors, chest unibeam, flight hover, and flying plate assembly.",
+    "Interactive 3D Hall of Armor featuring articulated 11-part Mark VII, Mark L Nanotech, Mark XLII, and MK-S Nighthawk movie armors with arm-raising palm repulsors, chest unibeam, flight hover, and target lock.",
     "/suits"
   );
 
@@ -33,6 +33,8 @@ export default function SuitsPage() {
   const [explodePercent, setExplodePercent] = useState(0);
   const [wireframe, setWireframe] = useState(false);
   const [hoverMode, setHoverMode] = useState(false);
+  const [targetDroneOn, setTargetDroneOn] = useState(true);
+  const [cameraPreset, setCameraPreset] = useState("front");
   const [audioOn, setAudioOn] = useState(isAudioEnabled());
   const [cursorLabel, setCursorLabel] = useState("POSE JOINTS: DRAG LIMBS OR CLICK CHEST / ARMS");
   const [loadStatus, setLoadStatus] = useState({ loading: true, progress: 5, error: null });
@@ -95,6 +97,7 @@ export default function SuitsPage() {
 
   const triggerFlyingAssembly = () => {
     setExplodePercent(0);
+    setCameraPreset("front");
     setAssemblyTrigger((n) => n + 1);
     playAssembly();
     setAudioOn(isAudioEnabled());
@@ -211,6 +214,8 @@ export default function SuitsPage() {
             explodePercent={explodePercent}
             wireframe={wireframe}
             hoverMode={hoverMode}
+            targetDroneOn={targetDroneOn}
+            cameraPreset={cameraPreset}
             repulsorRequest={repulsorRequest}
             unibeamTrigger={unibeamTrigger}
             assemblyTrigger={assemblyTrigger}
@@ -292,6 +297,12 @@ export default function SuitsPage() {
           </div>
 
           <div className="btn-grid">
+            <button type="button" className={"hud-btn" + (targetDroneOn ? " active" : "")} onClick={() => setTargetDroneOn((v) => !v)}>
+              TARGET RING
+            </button>
+            <button type="button" className={"hud-btn" + (cameraPreset === "closeup" ? " active" : "")} onClick={() => setCameraPreset((c) => c === "closeup" ? "front" : "closeup")}>
+              ZOOM SUIT
+            </button>
             <button type="button" className={"hud-btn" + (wireframe ? " active" : "")} onClick={() => { setWireframe((w) => !w); playUiLock(); }}>
               CAD SCAN
             </button>

@@ -34,9 +34,9 @@ export default function ReactorPage() {
   const [wireframe, setWireframe] = useState(false);
   const [autoRotate, setAutoRotate] = useState(true);
   const [audioOn, setAudioOn] = useState(isAudioEnabled());
+  const [cameraPreset, setCameraPreset] = useState("front");
   const [resetTrigger, setResetTrigger] = useState(0);
 
-  // J.A.R.V.I.S. Boot Overlay State
   const [showBoot, setShowBoot] = useState(true);
   const [bootStarted, setBootStarted] = useState(false);
   const [bootStep, setBootStep] = useState(0);
@@ -205,6 +205,7 @@ export default function ReactorPage() {
               wireframe={wireframe}
               autoRotate={autoRotate}
               bootBoost={bootBoost}
+              cameraPreset={cameraPreset}
               resetTrigger={resetTrigger}
             />
 
@@ -259,6 +260,21 @@ export default function ReactorPage() {
             </div>
 
             <div className="btn-grid">
+              <button type="button" className={"hud-btn" + (cameraPreset === "front" ? " active" : "")} onClick={() => setCameraPreset("front")}>
+                CAM: FRONT
+              </button>
+              <button type="button" className={"hud-btn" + (cameraPreset === "closeup" ? " active" : "")} onClick={() => setCameraPreset("closeup")}>
+                CAM: CORE
+              </button>
+              <button type="button" className={"hud-btn" + (cameraPreset === "side" ? " active" : "")} onClick={() => setCameraPreset("side")}>
+                CAM: ANGLE
+              </button>
+              <button type="button" className="hud-btn" onClick={() => { setCameraPreset("front"); setResetTrigger((n) => n + 1); }}>
+                RESET VIEW
+              </button>
+            </div>
+
+            <div className="btn-grid">
               <button type="button" className={"hud-btn" + (wireframe ? " active" : "")} onClick={() => { setWireframe((w) => !w); playUiLock(); }}>
                 X-RAY CAD
               </button>
@@ -267,9 +283,6 @@ export default function ReactorPage() {
               </button>
               <button type="button" className={"hud-btn hud-btn-amber" + (audioOn ? " active" : "")} onClick={toggleAudio}>
                 {audioOn ? "AUDIO: ON" : "AUDIO: OFF"}
-              </button>
-              <button type="button" className="hud-btn" onClick={() => setResetTrigger((n) => n + 1)}>
-                RESET VIEW
               </button>
             </div>
 
@@ -299,7 +312,7 @@ export default function ReactorPage() {
             <article className="info-card">
               <img src="/assets/armor-schematic.svg" alt="Technical wireframe schematic of an articulated Iron Man armor helmet and chest emitter" width="320" height="200" />
               <h2>Hall of Armor Real 3D Movie Suits</h2>
-              <p>Inspect high-detail Mark VII, Mark L, and Mark XLII 3D armors on the Stark gantry with holographic part disassembly, cursor part dragging, palm repulsors, chest unibeam, and flight thrusters.</p>
+              <p>Inspect high-detail Mark VII, Mark L, Mark XLII, and MK-S Nighthawk 3D armors on the Stark gantry with holographic dissection, target lock-on, palm repulsors, chest unibeam, and flight thrusters.</p>
               <Link to="/suits" className="hud-btn">LAUNCH SUIT GANTRY</Link>
             </article>
           </div>

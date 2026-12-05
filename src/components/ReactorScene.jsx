@@ -113,10 +113,12 @@ function makeTriShape(radius) {
 function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate, bootBoost }) {
   const rootRef = useRef();
   const coilSpinRef = useRef();
+  const innerCoreSpinRef = useRef();
   const gyro1Ref = useRef();
   const gyro2Ref = useRef();
   const holo1Ref = useRef();
   const holo2Ref = useRef();
+  const holo3Ref = useRef();
   const layerRefs = useRef([]);
   const coreLightRef = useRef();
   const glowMatRef = useRef();
@@ -129,7 +131,7 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
       bevelEnabled: true,
       bevelThickness: 0.05,
       bevelSize: 0.05,
-      bevelSegments: 2
+      bevelSegments: 3
     });
     g.center();
     return g;
@@ -143,19 +145,19 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
       bevelEnabled: true,
       bevelThickness: 0.06,
       bevelSize: 0.05,
-      bevelSegments: 2
+      bevelSegments: 3
     });
     g.center();
     return g;
   }, []);
 
   const layerOffsets = [
-    [-0.55, -2.25],
-    [-0.22, -1.15],
+    [-0.55, -2.35],
+    [-0.22, -1.2],
     [0.0, 0.0],
-    [0.16, 1.05],
-    [0.36, 1.98],
-    [0.54, 2.78]
+    [0.16, 1.1],
+    [0.36, 2.05],
+    [0.54, 2.9]
   ];
 
   useFrame((state, delta) => {
@@ -170,11 +172,11 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
     });
 
     const pRatio = ignited ? power / 100 : 0.03;
-    const pulse = ignited ? 1 + Math.sin(t * (4 + pRatio * 4)) * (0.1 + (power > 100 ? 0.18 : 0)) : 0.05;
+    const pulse = ignited ? 1 + Math.sin(t * (4 + pRatio * 4)) * (0.12 + (power > 100 ? 0.18 : 0)) : 0.05;
 
-    if (coreLightRef.current) coreLightRef.current.intensity = ignited ? 4.2 * pRatio * pulse : 0.2;
-    if (glowMatRef.current) glowMatRef.current.emissiveIntensity = ignited ? 2.6 * pRatio * pulse : 0.08;
-    if (ringGlowMatRef.current) ringGlowMatRef.current.emissiveIntensity = ignited ? 2.0 * pRatio * pulse : 0.06;
+    if (coreLightRef.current) coreLightRef.current.intensity = ignited ? 4.4 * pRatio * pulse : 0.2;
+    if (glowMatRef.current) glowMatRef.current.emissiveIntensity = ignited ? 2.7 * pRatio * pulse : 0.08;
+    if (ringGlowMatRef.current) ringGlowMatRef.current.emissiveIntensity = ignited ? 2.05 * pRatio * pulse : 0.06;
 
     const jitter = ignited && power > 100 ? (Math.random() - 0.5) * 0.035 : 0;
     if (rootRef.current) {
@@ -185,13 +187,16 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
 
     const spinMult = ignited ? 0.4 + pRatio * 1.45 : 0.04;
     if (coilSpinRef.current) coilSpinRef.current.rotation.z += delta * 0.35 * spinMult;
+    if (innerCoreSpinRef.current) innerCoreSpinRef.current.rotation.z -= delta * 0.9 * spinMult;
     if (gyro1Ref.current) gyro1Ref.current.rotation.z -= delta * 0.72 * spinMult;
     if (gyro2Ref.current) gyro2Ref.current.rotation.y += delta * 0.55 * spinMult;
+
     if (holo1Ref.current) holo1Ref.current.rotation.z += delta * 0.16 * bootBoost;
     if (holo2Ref.current) {
       holo2Ref.current.rotation.z -= delta * 0.12 * bootBoost;
       holo2Ref.current.rotation.x = Math.sin(t * 0.4) * 0.22;
     }
+    if (holo3Ref.current) holo3Ref.current.rotation.z += delta * 0.08;
   });
 
   const isTri = spec.shape === "triangle" || spec.shape === "nano";
@@ -204,14 +209,18 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
       {/* J.A.R.V.I.S. Holographic Calibration Rings */}
       <mesh ref={holo1Ref}>
         <torusGeometry args={[3.45, 0.015, 8, 96]} />
-        <meshBasicMaterial color={spec.glowColor} transparent opacity={0.42} toneMapped={false} />
+        <meshBasicMaterial color={spec.glowColor} transparent opacity={0.44} toneMapped={false} />
       </mesh>
       <mesh ref={holo2Ref}>
         <torusGeometry args={[3.88, 0.012, 8, 64]} />
-        <meshBasicMaterial color="#D4AF37" transparent opacity={0.24} wireframe />
+        <meshBasicMaterial color="#D4AF37" transparent opacity={0.26} wireframe />
+      </mesh>
+      <mesh ref={holo3Ref} position={[0, -2.55, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[2.8, 2.86, 72]} />
+        <meshBasicMaterial color={spec.glowColor} transparent opacity={0.24} side={THREE.DoubleSide} />
       </mesh>
 
-      <Sparkles count={110} scale={6.5} size={2.2} speed={ignited ? 0.65 : 0.1} color={spec.glowColor} />
+      <Sparkles count={120} scale={6.8} size={2.2} speed={ignited ? 0.75 : 0.1} color={spec.glowColor} />
 
       <group ref={rootRef}>
         {/* Layer 0: Rear Containment Housing */}
@@ -231,7 +240,7 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
           })}
         </group>
 
-        {/* Layer 1: Thermal Backplate */}
+        {/* Layer 1: Thermal Backplate & Radial Field Conduits */}
         <group ref={(el) => (layerRefs.current[1] = el)}>
           <mesh>
             <torusGeometry args={[1.15, 0.16, 16, 48]} />
@@ -241,30 +250,43 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
             <cylinderGeometry args={[0.58, 0.68, 0.36, 24]} />
             <meshStandardMaterial color="#16222E" metalness={0.86} roughness={0.34} wireframe={wireframe} />
           </mesh>
+          {[0, 1, 2, 3].map((i) => {
+            const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+            return (
+              <mesh key={i} position={[Math.cos(ang) * 0.92, Math.sin(ang) * 0.92, 0.06]} rotation={[0, 0, ang]}>
+                <boxGeometry args={[0.45, 0.05, 0.06]} />
+                <meshPhysicalMaterial color="#D4AF37" metalness={0.95} roughness={0.18} wireframe={wireframe} />
+              </mesh>
+            );
+          })}
         </group>
 
-        {/* Layer 2: Central Plasma Emitter Core */}
+        {/* Layer 2: Central Plasma Emitter Core + Counter-Spinning Flux Ring */}
         <group ref={(el) => (layerRefs.current[2] = el)}>
           {isTri ? (
             <>
               <mesh geometry={triCoreGeo}>
-                <meshStandardMaterial ref={glowMatRef} color={spec.coreColor} emissive={spec.glowColor} emissiveIntensity={2.4} toneMapped={false} wireframe={wireframe} />
+                <meshStandardMaterial ref={glowMatRef} color={spec.coreColor} emissive={spec.glowColor} emissiveIntensity={2.5} toneMapped={false} wireframe={wireframe} />
               </mesh>
-              <mesh position={[0, 0, 0.16]} rotation={[0, 0, Math.PI / 6]}>
-                <torusGeometry args={[0.42, 0.04, 10, 3]} />
-                <meshPhysicalMaterial color={spec.housingColor} metalness={0.9} roughness={0.2} wireframe={wireframe} />
-              </mesh>
+              <group ref={innerCoreSpinRef} position={[0, 0, 0.16]}>
+                <mesh rotation={[0, 0, Math.PI / 6]}>
+                  <torusGeometry args={[0.45, 0.036, 10, 3]} />
+                  <meshPhysicalMaterial color={spec.housingColor} metalness={0.92} roughness={0.18} wireframe={wireframe} />
+                </mesh>
+              </group>
             </>
           ) : (
             <>
               <mesh rotation={[Math.PI / 2, 0, 0]}>
                 <cylinderGeometry args={[0.56, 0.56, 0.24, 36]} />
-                <meshStandardMaterial ref={glowMatRef} color={spec.coreColor} emissive={spec.glowColor} emissiveIntensity={2.4} toneMapped={false} wireframe={wireframe} />
+                <meshStandardMaterial ref={glowMatRef} color={spec.coreColor} emissive={spec.glowColor} emissiveIntensity={2.5} toneMapped={false} wireframe={wireframe} />
               </mesh>
-              <mesh position={[0, 0, 0.08]}>
-                <torusGeometry args={[0.68, 0.055, 12, 36]} />
-                <meshPhysicalMaterial color={spec.housingColor} metalness={0.92} roughness={0.2} wireframe={wireframe} />
-              </mesh>
+              <group ref={innerCoreSpinRef} position={[0, 0, 0.09]}>
+                <mesh>
+                  <torusGeometry args={[0.72, 0.048, 12, 36]} />
+                  <meshPhysicalMaterial color={spec.housingColor} metalness={0.92} roughness={0.18} wireframe={wireframe} />
+                </mesh>
+              </group>
             </>
           )}
         </group>
@@ -273,7 +295,7 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
         <group ref={(el) => (layerRefs.current[3] = el)}>
           <mesh>
             <torusGeometry args={[1.36, 0.16, 18, 64]} />
-            <meshStandardMaterial ref={ringGlowMatRef} color={spec.coreColor} emissive={spec.glowColor} emissiveIntensity={1.9} toneMapped={false} wireframe={wireframe} />
+            <meshStandardMaterial ref={ringGlowMatRef} color={spec.coreColor} emissive={spec.glowColor} emissiveIntensity={1.95} toneMapped={false} wireframe={wireframe} />
           </mesh>
           <group ref={coilSpinRef}>
             {coilIndices.map((i) => {
@@ -365,7 +387,7 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
             const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
             return (
               <mesh key={i} position={[Math.cos(ang) * 1.55, Math.sin(ang) * 1.55, 0.25]} rotation={[Math.PI / 2, 0, 0]}>
-                <cylinderGeometry args={[0.014, 0.014, 5.2, 8]} />
+                <cylinderGeometry args={[0.014, 0.014, 5.4, 8]} />
                 <meshBasicMaterial color={spec.glowColor} transparent opacity={(explode / 100) * 0.55} />
               </mesh>
             );
@@ -375,15 +397,22 @@ function ReactorAssembly({ spec, ignited, explode, power, wireframe, autoRotate,
   );
 }
 
-export default function ReactorScene({ reactorKey, ignited, explode, power, wireframe, autoRotate, bootBoost, resetTrigger }) {
+export default function ReactorScene({ reactorKey, ignited, explode, power, wireframe, autoRotate, bootBoost, cameraPreset, resetTrigger }) {
   const controlsRef = useRef();
   const spec = REACTORS[reactorKey] || REACTORS.mk3;
 
   React.useEffect(() => {
-    if (controlsRef.current) {
-      controlsRef.current.reset();
+    if (!controlsRef.current) return;
+    if (cameraPreset === "side") {
+      controlsRef.current.object.position.set(5.6, 0.35, 3.6);
+    } else if (cameraPreset === "closeup") {
+      controlsRef.current.object.position.set(0, 0.15, 4.1);
+    } else {
+      controlsRef.current.object.position.set(0, 0.4, 7.2);
     }
-  }, [resetTrigger]);
+    controlsRef.current.target.set(0, 0, 0);
+    controlsRef.current.update();
+  }, [cameraPreset, resetTrigger]);
 
   return (
     <Canvas camera={{ position: [0, 0.4, 7.2], fov: 42 }} dpr={[1, 2]} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
@@ -407,10 +436,10 @@ export default function ReactorScene({ reactorKey, ignited, explode, power, wire
         bootBoost={bootBoost}
       />
 
-      <OrbitControls ref={controlsRef} enableDamping dampingFactor={0.06} minDistance={3.2} maxDistance={13.5} />
+      <OrbitControls ref={controlsRef} enableDamping dampingFactor={0.06} minDistance={2.8} maxDistance={13.5} />
 
-      <EffectComposer>
-        <Bloom mipmapBlur luminanceThreshold={1.05} intensity={0.85} />
+      <EffectComposer multisampling={4}>
+        <Bloom mipmapBlur luminanceThreshold={1.1} intensity={0.72} />
       </EffectComposer>
     </Canvas>
   );

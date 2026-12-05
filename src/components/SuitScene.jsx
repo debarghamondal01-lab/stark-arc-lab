@@ -45,7 +45,6 @@ export const SUIT_META = {
   }
 };
 
-// === VOLUMETRIC GLSL SHADERS (Realistic Soft Plasma Plumes, Beams & Optical Sparks) ===
 const VOLUMETRIC_VERT = `
   varying vec2 vUv;
   varying vec3 vNormal;
@@ -59,7 +58,6 @@ const VOLUMETRIC_VERT = `
   }
 `;
 
-// 1. Flight Thruster Jet Plume (Mach shock diamonds + turbulent fire/plasma edges + soft fade)
 const JET_FRAG = `
   uniform float uTime;
   uniform float uIntensity;
@@ -80,7 +78,6 @@ const JET_FRAG = `
   }
 `;
 
-// 2. Focused Energy Beam (Tight white-hot core + soft Fresnel plasma sheath + traveling waves)
 const BEAM_FRAG = `
   uniform float uTime;
   uniform float uIntensity;
@@ -101,7 +98,6 @@ const BEAM_FRAG = `
   }
 `;
 
-// 3. Soft Optical Emitter Spark (Soft feathered light orb — ZERO hard circle edges!)
 const SPARK_FRAG = `
   uniform float uIntensity;
   uniform vec3 uCoreColor;
@@ -149,61 +145,48 @@ function HologramTether({ start, end, color }) {
   return <primitive object={lineObj} />;
 }
 
-// Palm Repulsor FX mounted flush at palm center (tight, realistic, never blocks face!)
 function createPalmFxObject(shaders) {
   const grp = new THREE.Group();
   grp.visible = false;
-
   const spark = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 24), shaders.repSpark);
-
   const beamGroup = new THREE.Group();
   beamGroup.visible = false;
-  // Open-ended cylinders along -Y (aims straight out of the raised palm!)
   const beamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.055, 8.8, 24, 1, true), shaders.repBeam);
   beamCore.position.y = -4.4;
   const beamSheath = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.14, 8.8, 24, 1, true), shaders.repBeam);
   beamSheath.position.y = -4.4;
   beamGroup.add(beamCore, beamSheath);
-
   grp.add(spark, beamGroup);
   grp.userData = { spark, beamGroup };
   return grp;
 }
 
-// Chest Unibeam FX mounted flush at chest Arc Reactor (focused plasma cannon, NOT giant cone!)
 function createChestFxObject(shaders, cyanShockMat) {
   const grp = new THREE.Group();
   grp.visible = false;
-
   const spark = new THREE.Mesh(new THREE.SphereGeometry(0.16, 24, 24), shaders.uniSpark);
   const reticle = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 10, 6), cyanShockMat);
   reticle.position.z = 0.03;
-
   const beamGroup = new THREE.Group();
   beamGroup.visible = false;
-  // Cylinder -Y rotated -90 deg around X points along +Z (straight out of chest!)
   beamGroup.rotation.x = -Math.PI / 2;
   const core = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.13, 9.6, 28, 1, true), shaders.uniBeam);
   core.position.y = -4.8;
   const sheath = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 9.6, 28, 1, true), shaders.uniBeam);
   sheath.position.y = -4.8;
   beamGroup.add(core, sheath);
-
   const shock1 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.022, 12, 36), cyanShockMat);
   shock1.visible = false;
   const shock2 = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.018, 12, 36), cyanShockMat);
   shock2.visible = false;
-
   grp.add(spark, reticle, beamGroup, shock1, shock2);
   grp.userData = { spark, reticle, beamGroup, shock1, shock2 };
   return grp;
 }
 
-// Volumetric Flight Jet Plume mounted flush at boot sole or palm center (zero gap!)
 function createJetPlumeObject(jetShader, len, topR, botR) {
   const grp = new THREE.Group();
   grp.visible = false;
-  // Open-ended tapered cylinder starting RIGHT at y = 0 going down to -len
   const outer = new THREE.Mesh(new THREE.CylinderGeometry(topR, botR, len, 24, 1, true), jetShader);
   outer.position.y = -len * 0.5;
   const inner = new THREE.Mesh(new THREE.CylinderGeometry(topR * 0.52, botR * 0.35, len * 0.72, 20, 1, true), jetShader);
@@ -220,6 +203,8 @@ function SuitStage({
   explodePercent,
   wireframe,
   hoverMode,
+  targetDroneOn,
+  cameraPreset,
   repulsorRequest,
   unibeamTrigger,
   assemblyTrigger,
@@ -231,6 +216,7 @@ function SuitStage({
   const { camera, gl } = useThree();
   const controlsRef = useRef();
   const stageRootRef = useRef();
+  const targetDroneRef = useRef();
   const scanRingRef = useRef();
   const floorHaloRef = useRef();
   const pedestalWashRef = useRef();
@@ -253,7 +239,6 @@ function SuitStage({
 
   const cfg = SUIT_META[suitKey] || SUIT_META.mk7;
 
-  // Volumetric Shader Materials & Shock Mats
   const vfx = useMemo(() => {
     const shaders = {
       jet: createVolumetricMaterial(JET_FRAG, "#FFFFFF", "#FF9A2E"),
@@ -288,8 +273,15 @@ function SuitStage({
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
+    const droneRing = new THREE.MeshBasicMaterial({
+      color: "#FFB000",
+      transparent: true,
+      opacity: 0.85,
+      toneMapped: false,
+      side: THREE.DoubleSide
+    });
     const whiteGlow = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-    return { shaders, cyanShock, wash, scan, whiteGlow };
+    return { shaders, cyanShock, wash, scan, droneRing, whiteGlow };
   }, [cfg.glow]);
 
   useEffect(() => () => {
@@ -297,10 +289,25 @@ function SuitStage({
     vfx.cyanShock.dispose();
     vfx.wash.dispose();
     vfx.scan.dispose();
+    vfx.droneRing.dispose();
     vfx.whiteGlow.dispose();
   }, [vfx]);
 
-  // Load Movie 3D Model & Slice into 11 Crisp Articulated Armor Sections
+  // Camera Preset Selector
+  useEffect(() => {
+    if (!controlsRef.current) return;
+    if (cameraPreset === "side") {
+      controlsRef.current.object.position.set(5.4, 0.85, 3.6);
+    } else if (cameraPreset === "closeup") {
+      controlsRef.current.object.position.set(0.15, 0.75, 3.9);
+    } else {
+      controlsRef.current.object.position.set(0.35, 0.92, 6.6);
+    }
+    controlsRef.current.target.set(0, 0.28, 0);
+    controlsRef.current.update();
+  }, [cameraPreset, assemblyTrigger]);
+
+  // Load Movie 3D Model & Slice into 11 Articulated Sections
   useEffect(() => {
     let cancelled = false;
     let currentBuilt = null;
@@ -328,7 +335,6 @@ function SuitStage({
       const built = buildArticulatedArmor(rawScene, entry, maxAniso);
       currentBuilt = built;
 
-      // Attach volumetric FX directly to exact measured palm, chest, and boot sole points
       const palmFxR = createPalmFxObject(vfx.shaders);
       palmFxR.position.copy(built.anchors.palmR);
       built.parts.forearmR.add(palmFxR);
@@ -523,17 +529,20 @@ function SuitStage({
     obj.rotation.z += (tz - obj.rotation.z) * speed;
   };
 
-  // Main Animation Loop
   useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
     const breathe = Math.sin(t * 2.0) * 0.015;
 
-    // Drive volumetric GLSL shader time
     vfx.shaders.jet.uniforms.uTime.value = t;
     vfx.shaders.repBeam.uniforms.uTime.value = t;
     vfx.shaders.uniBeam.uniforms.uTime.value = t;
 
     if (floorHaloRef.current) floorHaloRef.current.rotation.z = t * 0.35;
+
+    if (targetDroneRef.current && targetDroneOn) {
+      targetDroneRef.current.rotation.z = t * 1.4;
+      targetDroneRef.current.position.y = 0.45 + Math.sin(t * 2.2) * 0.14;
+    }
 
     if (cursorLightRef.current) {
       cursorLightRef.current.position.x += (pointerPos.current.x * 4.0 - cursorLightRef.current.position.x) * 0.1;
@@ -544,7 +553,6 @@ function SuitStage({
     const { parts } = rigData;
     const fx = mountedFxRef.current;
 
-    // === 1. SEQUENTIAL FLYING PLATE SUIT-UP ASSEMBLY ===
     if (assembling.current) {
       assemblyTime.current += delta;
       const totalDur = 2.0;
@@ -582,7 +590,6 @@ function SuitStage({
       return;
     }
 
-    // === 2. HOLO DISSECTION (Works on all 4 suits including Mark L Nanotech) ===
     smoothExplode.current += (explodePercent / 100 - smoothExplode.current) * 0.12;
     Object.values(parts).forEach((grp) => {
       if (!grp.userData.manualPos) {
@@ -591,7 +598,6 @@ function SuitStage({
       }
     });
 
-    // === 3. REALISTIC MOVIE POSES (Proper framing, proper shoulder-width aim, zero face overlap) ===
     const repT = repulsorState.current.timer;
     const repMode = repulsorState.current.mode;
     const uniT = unibeamTimer.current;
@@ -601,7 +607,6 @@ function SuitStage({
     const uniActive = uniT > 0;
     const uniBlast = uniT > 0 && uniT <= 1.05;
 
-    // Flight Hover Lift (+0.42 keeps ENTIRE suit & head cleanly framed inside screen!)
     const shake = uniBlast ? (Math.random() - 0.5) * 0.025 : repBlast ? (Math.random() - 0.5) * 0.012 : 0;
     if (stageRootRef.current) {
       const targetY = hoverMode ? 0.42 + Math.sin(t * 3.2) * 0.07 : breathe;
@@ -633,10 +638,8 @@ function SuitStage({
     }
 
     if (repActive) {
-      // Movie Repulsor Stance: firing shoulder twists forward, arm aims straight ahead OUTSIDE face width!
       const kick = repBlast ? -0.1 : 0;
       if (repMode === "right") {
-        // Right shoulder (-X) thrusts forward with positive Y chest yaw
         chestGoal = [repBlast ? -0.06 : 0.03, 0.30, 0];
         headGoal = [-0.03, -0.28, 0];
         armRGoal = [-1.52 + kick, -0.26, -0.14];
@@ -644,7 +647,6 @@ function SuitStage({
         armLGoal = [0.24, 0, 0.22];
         foreLGoal = [-0.42, 0, 0];
       } else if (repMode === "left") {
-        // Left shoulder (+X) thrusts forward with negative Y chest yaw
         chestGoal = [repBlast ? -0.06 : 0.03, -0.30, 0];
         headGoal = [-0.03, 0.28, 0];
         armLGoal = [-1.52 + kick, 0.26, 0.14];
@@ -652,7 +654,6 @@ function SuitStage({
         armRGoal = [0.24, 0, -0.22];
         foreRGoal = [-0.42, 0, 0];
       } else {
-        // Dual Palms: shoulder-width apart & slightly splayed outward so face stays 100% clear!
         chestGoal = [repBlast ? -0.08 : 0.04, 0, 0];
         headGoal = [0, 0, 0];
         armRGoal = [-1.50 + kick, -0.10, -0.18];
@@ -661,7 +662,6 @@ function SuitStage({
         foreLGoal = [0.0, 0, 0];
       }
     } else if (uniActive) {
-      // Chest Unibeam Stance: arms thrown wide & back, chest thrust forward
       chestGoal = [uniBlast ? -0.12 : 0.06, 0, 0];
       headGoal = [uniBlast ? 0.08 : -0.04, 0, 0];
       armRGoal = [0.34, 0, -0.54];
@@ -682,7 +682,6 @@ function SuitStage({
     if (!parts.bootR.userData.manualRot) lerpRot(parts.bootR, ...bootRGoal, 0.12);
     if (!parts.bootL.userData.manualRot) lerpRot(parts.bootL, ...bootLGoal, 0.12);
 
-    // === 4. VOLUMETRIC PALM REPULSOR VFX ===
     if (repActive) {
       repulsorState.current.timer = Math.max(0, repT - delta);
       const fireR = repMode === "right" || repMode === "both";
@@ -716,7 +715,6 @@ function SuitStage({
       fx.palmFxL.visible = false;
     }
 
-    // === 5. VOLUMETRIC CHEST UNIBEAM VFX ===
     if (uniActive) {
       unibeamTimer.current = Math.max(0, uniT - delta);
       fx.chestFx.visible = true;
@@ -755,7 +753,6 @@ function SuitStage({
       if (!repActive && actionLightRef.current) actionLightRef.current.intensity = hoverMode ? 3.2 : 1.4;
     }
 
-    // === 6. VOLUMETRIC BOOT & PALM FLIGHT AFTERBURNERS ===
     const showPalmJets = hoverMode && !repActive;
     vfx.shaders.jet.uniforms.uIntensity.value = hoverMode ? 1.15 : 0.0;
     const flicker = 0.92 + Math.sin(t * 38) * 0.12;
@@ -802,6 +799,27 @@ function SuitStage({
     onServoTick();
   };
 
+  const handlePointerUp = () => {
+    if (!dragState.current) return;
+    const wasQuickClick = dragState.current.moved < 7;
+    const pid = dragState.current.group.userData.partId;
+    dragState.current = null;
+    if (controlsRef.current) controlsRef.current.enabled = true;
+    gl.domElement.style.cursor = "grab";
+
+    if (wasQuickClick) {
+      if (pid === "chest") onHotspotFire("chest");
+      else if (pid === "armR" || pid === "forearmR") onHotspotFire("rightArm");
+      else if (pid === "armL" || pid === "forearmL") onHotspotFire("leftArm");
+      else if (pid === "bootR" || pid === "bootL") onHotspotFire("boots");
+    }
+  };
+
+  useEffect(() => {
+    window.addEventListener("pointerup", handlePointerUp);
+    return () => window.removeEventListener("pointerup", handlePointerUp);
+  });
+
   const handlePointerOver = (e) => {
     if (dragState.current || !e.object || !e.object.userData.partLabel) return;
     e.stopPropagation();
@@ -837,7 +855,7 @@ function SuitStage({
         <Lightformer form="rect" intensity={1.8} color="#00D8FF" scale={[16, 10, 1]} position={[0, 4, -10]} />
       </Environment>
 
-      {/* Stark Hall of Armor Pedestal (top at y = -1.57) */}
+      {/* Stark Hall of Armor Pedestal */}
       <group position={[0, -1.8, 0]}>
         <mesh>
           <cylinderGeometry args={[2.1, 2.4, 0.22, 64]} />
@@ -861,15 +879,27 @@ function SuitStage({
         </mesh>
       </group>
 
+      {/* Holographic Target Ring Drone */}
+      {targetDroneOn && (
+        <group ref={targetDroneRef} position={[0, 0.45, 2.75]}>
+          <mesh>
+            <torusGeometry args={[0.42, 0.016, 12, 48]} />
+            <primitive object={vfx.droneRing} attach="material" />
+          </mesh>
+          <mesh>
+            <torusGeometry args={[0.18, 0.01, 10, 6]} />
+            <primitive object={vfx.cyanShock} attach="material" />
+          </mesh>
+        </group>
+      )}
+
       <ContactShadows position={[0, -1.56, 0]} opacity={0.62} scale={6} blur={2.0} far={3.5} />
 
-      {/* Holographic Assembly Scan Ring */}
       <mesh ref={scanRingRef} visible={false} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[1.5, 0.024, 12, 72]} />
         <primitive object={vfx.scan} attach="material" />
       </mesh>
 
-      {/* Articulated 11-Part Movie Armor */}
       <group ref={stageRootRef}>
         {rigData && (
           <group position={[0, -1.57, 0]}>
@@ -892,7 +922,6 @@ function SuitStage({
 
       <OrbitControls ref={controlsRef} target={[0, 0.28, 0]} enableDamping dampingFactor={0.06} minDistance={2.4} maxDistance={11.5} />
 
-      {/* 4x MSAA + Crisp Subtle Film Bloom (eliminates jagged edges and blurry haze!) */}
       <EffectComposer multisampling={4}>
         <Bloom mipmapBlur luminanceThreshold={1.25} intensity={0.48} radius={0.55} />
       </EffectComposer>
