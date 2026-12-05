@@ -19,13 +19,13 @@ export const SUIT_META = {
     core: "High-Output Circular Arc Core",
     glow: "#00E5FF"
   },
-  mk50: {
-    name: "MARK L",
-    sub: "Nanotech Bleeding Edge (11 Articulated Parts)",
-    classLabel: "Nanotech Bleeding Edge",
-    alloy: "Micro-Nano Composite Weave",
-    core: "Triangular Nano Aperture",
-    glow: "#00F5FF"
+  mk5c: {
+    name: "MK-V CENTURION",
+    sub: "Custom Titanium-Gold Striker Armor",
+    classLabel: "Custom High-Output Striker",
+    alloy: "Forged Gold-Titanium & Crimson Trim",
+    core: "Overcharged Arc Pulse Core",
+    glow: "#00E5FF"
   },
   mk42: {
     name: "MARK XLII",

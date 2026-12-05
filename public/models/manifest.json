@@ -8,6 +8,15 @@
                 "url":  "/models/mk7/suit.glb",
                 "format":  "glb"
             },
+    "mk5c":  {
+                 "id":  "mk5c",
+                 "fallbackTexture":  null,
+                 "tintMode":  "gold42",
+                 "mtlUrl":  null,
+                 "available":  true,
+                 "url":  "/models/mk7/suit.glb",
+                 "format":  "glb"
+             },
     "mk42":  {
                  "id":  "mk42",
                  "fallbackTexture":  null,
@@ -16,15 +25,6 @@
                  "available":  true,
                  "url":  "/models/mk7/suit.glb",
                  "format":  "glb"
-             },
-    "mk50":  {
-                 "id":  "mk50",
-                 "fallbackTexture":  "/models/mk50/make_iron_man_mark_50_0225152532_texture.png",
-                 "tintMode":  "fbx_matte",
-                 "mtlUrl":  null,
-                 "available":  true,
-                 "url":  "/models/mk50/suit.fbx",
-                 "format":  "fbx"
              },
     "mks":  {
                 "id":  "mks",

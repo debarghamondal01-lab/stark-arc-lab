@@ -16,7 +16,7 @@ import {
   unlockAudio
 } from "../utils/sfx";
 
-const SUIT_ORDER = ["mk7", "mk50", "mk42", "mks"];
+const SUIT_ORDER = ["mk7", "mk5c", "mk42", "mks"];
 const REPULSOR_MODES = ["right", "left", "both"];
 
 export default function SuitsPage() {
@@ -131,7 +131,7 @@ export default function SuitsPage() {
       else if (k === "t") toggleFlight();
       else if (k === "a") triggerFlyingAssembly();
       else if (k === "1") selectSuit("mk7");
-      else if (k === "2") selectSuit("mk50");
+      else if (k === "2") selectSuit("mk5c");
       else if (k === "3") selectSuit("mk42");
       else if (k === "4") selectSuit("mks");
     };
